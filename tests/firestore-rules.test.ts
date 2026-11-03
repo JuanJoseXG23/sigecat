@@ -596,3 +596,180 @@ test('al registrar no se escribe una transferencia', async () => {
     createBatch(as('ana'), { transferencia: { destino: 'Tesorería', motivo: 'Inventada' } }),
   )
 })
+
+/** Análisis como lo escribe el Worker con el token de quien lo pide. */
+const analysis = (uid: string): Record<string, unknown> => ({
+  resumen: 'Pide el paz y salvo predial.',
+  tipoPeticion: 'Solicitud de documentos',
+  pretensiones: ['Expedir paz y salvo'],
+  terminoSugerido: { dias: 10, fundamento: 'Ley 1755 de 2015, art. 14 num. 1' },
+  faltantes: [],
+  alertas: [],
+  borrador: 'Señor [NOMBRE]…',
+  textoPeticion: 'Solicito el paz y salvo…',
+  documentoNombre: 'peticion.pdf',
+  modelo: 'claude-sonnet-5-5',
+  versionManual: 0,
+  uso: { entrada: 100, salida: 50, cache: 0 },
+  solicitadoPor: { uid, nombreCompleto: uid },
+  fecha: serverTimestamp(),
+})
+
+function analysisBatch(user: UserKey, data = analysis(user)) {
+  const db = as(user)
+  const batch = writeBatch(db)
+  batch.set(doc(db, 'expedientes/e1/analisisIA/a9'), data)
+  batch.set(doc(db, 'expedientes/e1/historial/ia9'), { usuario: user, accion: 'Análisis IA' })
+  return batch.commit()
+}
+
+async function seedAnalysis() {
+  await env.withSecurityRulesDisabled((context) =>
+    setDoc(doc(context.firestore(), 'expedientes/e1/analisisIA/a1'), {
+      ...analysis('ana'),
+      fecha: new Date(),
+    }),
+  )
+}
+
+test('el análisis IA lo crea quien gestiona y lo lee quien ve el expediente', async () => {
+  await assertSucceeds(analysisBatch('ana'))
+  await assertFails(analysisBatch('luis'))
+  await assertFails(
+    analysisBatch('ana', {
+      ...analysis('ana'),
+      solicitadoPor: { uid: 'luis', nombreCompleto: 'L' },
+    }),
+  )
+  await assertFails(analysisBatch('ana', { ...analysis('ana'), extra: true }))
+  await assertFails(analysisBatch('ana', { ...analysis('ana'), calificacion: { util: true } }))
+  await assertSucceeds(getDocs(collection(as('director'), 'expedientes/e1/analisisIA')))
+  await assertSucceeds(getDocs(collection(as('luis'), 'expedientes/e1/analisisIA')))
+  await assertFails(getDocs(collection(as('tesoreria'), 'expedientes/e1/analisisIA')))
+})
+
+test('el análisis no se edita salvo una calificación propia y única', async () => {
+  await seedAnalysis()
+  const ref = (user: UserKey) => doc(as(user), 'expedientes/e1/analisisIA/a1')
+  const rating = (uid: string) => ({
+    util: false,
+    comentario: 'Faltó el acuerdo.',
+    uid,
+    fecha: serverTimestamp(),
+  })
+  await assertFails(updateDoc(ref('ana'), { borrador: 'Otro' }))
+  await assertFails(updateDoc(ref('ana'), { calificacion: rating('luis') }))
+  await assertFails(updateDoc(ref('luis'), { calificacion: rating('luis') }))
+  await assertSucceeds(updateDoc(ref('ana'), { calificacion: rating('ana') }))
+  await assertFails(updateDoc(ref('ana'), { calificacion: { ...rating('ana'), util: true } }))
+  await assertFails(deleteDoc(ref('admin')))
+})
+
+test('los mensajes del asistente solo se agregan', async () => {
+  await seedAnalysis()
+  const message = (user: UserKey, id: string, autor = 'Funcionario') =>
+    setDoc(doc(as(user), `expedientes/e1/analisisIA/a1/mensajes/${id}`), {
+      autor,
+      texto: '¿Qué norma aplica?',
+      uid: user,
+      nombreCompleto: user,
+      fecha: serverTimestamp(),
+    })
+  await assertSucceeds(message('ana', 'm1'))
+  await assertSucceeds(message('ana', 'm2', 'Asistente'))
+  await assertFails(message('ana', 'm3', 'Sistema'))
+  await assertFails(message('luis', 'm4'))
+  const ref = doc(as('ana'), 'expedientes/e1/analisisIA/a1/mensajes/m1')
+  await assertFails(updateDoc(ref, { texto: 'Otra' }))
+  await assertFails(deleteDoc(ref))
+  await assertSucceeds(getDocs(collection(as('director'), 'expedientes/e1/analisisIA/a1/mensajes')))
+  await assertFails(getDocs(collection(as('tesoreria'), 'expedientes/e1/analisisIA/a1/mensajes')))
+})
+
+const contribution = (uid: string, overrides: Record<string, unknown> = {}) => ({
+  tipo: 'Plantilla',
+  titulo: 'Paz y salvo predial',
+  cuandoSeUsa: 'Cuando piden el paz y salvo.',
+  contenido: 'Señor [NOMBRE], en atención a su solicitud…',
+  estado: 'Pendiente',
+  autor: { uid, nombreCompleto: uid },
+  fecha: serverTimestamp(),
+  ...overrides,
+})
+
+async function seedContribution(id: string, estado: string) {
+  await env.withSecurityRulesDisabled((context) =>
+    setDoc(doc(context.firestore(), `aportesIA/${id}`), {
+      ...contribution('ana'),
+      estado,
+      fecha: new Date(),
+    }),
+  )
+}
+
+test('un aporte lo crea cualquier usuario operativo como Pendiente', async () => {
+  let next = 0
+  const create = (user: UserKey, data: Record<string, unknown>) =>
+    setDoc(doc(as(user), `aportesIA/${user}-${next++}`), data)
+  await assertSucceeds(create('ana', contribution('ana')))
+  await assertSucceeds(create('coordinator', contribution('coordinator')))
+  await assertFails(create('ana', contribution('ana', { estado: 'Aprobado' })))
+  await assertFails(create('ana', contribution('luis')))
+  await assertFails(create('director', contribution('director')))
+  await assertFails(create('ana', contribution('ana', { titulo: 'Paz' })))
+  await assertFails(create('ana', contribution('ana', { tipo: 'Chisme' })))
+  await assertFails(create('ana', contribution('ana', { tipo: 'Correccion' })))
+  await assertSucceeds(
+    create(
+      'ana',
+      contribution('ana', { tipo: 'Correccion', expedienteId: 'e1', analisisId: 'a1' }),
+    ),
+  )
+  await assertFails(
+    create('ana', contribution('ana', { revision: { uid: 'admin', nombreCompleto: 'A' } })),
+  )
+})
+
+test('solo el Administrador aprueba; el autor corrige lo devuelto', async () => {
+  await seedContribution('p1', 'Pendiente')
+  await seedContribution('d1', 'Devuelto')
+  const ref = (user: UserKey, id: string) => doc(as(user), `aportesIA/${id}`)
+  const review = { uid: 'admin', nombreCompleto: 'Admin', fecha: serverTimestamp() }
+  await assertFails(updateDoc(ref('ana', 'p1'), { estado: 'Aprobado' }))
+  await assertFails(updateDoc(ref('coordinator', 'p1'), { estado: 'Aprobado', revision: review }))
+  await assertSucceeds(updateDoc(ref('admin', 'p1'), { estado: 'Aprobado', revision: review }))
+  await assertFails(updateDoc(ref('ana', 'p1'), { contenido: 'Cambio después de aprobado…' }))
+  await assertSucceeds(
+    updateDoc(ref('ana', 'd1'), { estado: 'Pendiente', contenido: 'Texto corregido por Ana…' }),
+  )
+  await assertFails(updateDoc(ref('luis', 'd1'), { contenido: 'Texto de otra persona…' }))
+  await assertFails(deleteDoc(ref('admin', 'p1')))
+})
+
+test('lo aprobado lo ven todos los operativos; lo pendiente, su autor y el Administrador', async () => {
+  await seedContribution('p1', 'Pendiente')
+  await seedContribution('ok', 'Aprobado')
+  await assertSucceeds(getDoc(doc(as('ana'), 'aportesIA/p1')))
+  await assertSucceeds(getDoc(doc(as('admin'), 'aportesIA/p1')))
+  await assertFails(getDoc(doc(as('luis'), 'aportesIA/p1')))
+  await assertSucceeds(getDoc(doc(as('luis'), 'aportesIA/ok')))
+  await assertFails(getDoc(doc(as('viewer'), 'aportesIA/ok')))
+  const approved = (user: UserKey) =>
+    getDocs(query(collection(as(user), 'aportesIA'), where('estado', '==', 'Aprobado')))
+  await assertSucceeds(approved('luis'))
+  await assertFails(getDocs(collection(as('luis'), 'aportesIA')))
+  await assertSucceeds(getDocs(collection(as('admin'), 'aportesIA')))
+  await assertSucceeds(
+    getDocs(query(collection(as('ana'), 'aportesIA'), where('autor.uid', '==', 'ana'))),
+  )
+})
+
+test('el manual lo escribe solo el Administrador', async () => {
+  const write = (user: UserKey) =>
+    setDoc(doc(as(user), 'manualIA/parte-0'), { texto: 'Manual', version: 1 })
+  await assertFails(write('ana'))
+  await assertSucceeds(write('admin'))
+  await assertSucceeds(getDoc(doc(as('ana'), 'manualIA/parte-0')))
+  await assertFails(getDoc(doc(as('viewer'), 'manualIA/parte-0')))
+  await assertFails(deleteDoc(doc(as('admin'), 'manualIA/parte-0')))
+})

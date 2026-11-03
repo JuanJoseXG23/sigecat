@@ -98,6 +98,67 @@ service cloud.firestore {
         canReadExpedient(get(expedientPath(expedientId)).data);
     }
 
+    // Mirrors AnalysisRecord in src/types/assistant.ts. The Worker writes it with the
+    // requester's token; only whoever manages the expedient asks the assistant.
+    function isValidAnalysis(expedientId) {
+      let data = request.resource.data;
+      return data.keys().hasOnly(['resumen', 'tipoPeticion', 'pretensiones', 'terminoSugerido',
+          'dependenciaSugerida', 'faltantes', 'alertas', 'borrador', 'textoPeticion',
+          'documentoNombre', 'modelo', 'versionManual', 'uso', 'solicitadoPor', 'fecha']) &&
+        data.keys().hasAll(['resumen', 'tipoPeticion', 'pretensiones', 'terminoSugerido',
+          'faltantes', 'alertas', 'borrador', 'textoPeticion', 'documentoNombre', 'modelo',
+          'versionManual', 'uso', 'solicitadoPor', 'fecha']) &&
+        data.modelo in ['claude-sonnet-5-5', 'claude-opus-5-5'] &&
+        data.solicitadoPor.uid == request.auth.uid &&
+        data.fecha == request.time &&
+        canManageExpedient(get(expedientPath(expedientId)).data);
+    }
+
+    // A rating is written once, by whoever manages the expedient, and changes nothing else.
+    function isValidRating(expedientId) {
+      let rating = request.resource.data.get('calificacion', null);
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly(['calificacion']) &&
+        resource.data.get('calificacion', null) == null &&
+        rating is map &&
+        rating.keys().hasOnly(['util', 'comentario', 'uid', 'fecha']) &&
+        rating.util is bool &&
+        rating.uid == request.auth.uid &&
+        rating.fecha == request.time &&
+        canManageExpedient(get(expedientPath(expedientId)).data);
+    }
+
+    // Mirrors AssistantMessage in src/types/assistant.ts; the Asistente's answer carries the
+    // uid of whoever asked.
+    function isValidAssistantMessage(expedientId, analysisId) {
+      let data = request.resource.data;
+      return data.keys().hasOnly(['autor', 'texto', 'uid', 'nombreCompleto', 'fecha', 'uso']) &&
+        data.autor in ['Funcionario', 'Asistente'] &&
+        data.texto is string &&
+        data.texto.size() >= 1 &&
+        data.texto.size() <= 20000 &&
+        data.uid == request.auth.uid &&
+        data.fecha == request.time &&
+        exists(/databases/$(database)/documents/expedientes/$(expedientId)/analisisIA/$(analysisId)) &&
+        canManageExpedient(get(expedientPath(expedientId)).data);
+    }
+
+    function hasLength(value, min, max) {
+      return value is string && value.size() >= min && value.size() <= max;
+    }
+
+    // Mirrors CONTRIBUTION_TYPES, the limits and getContributionError in src/lib/training.ts.
+    function isValidContribution(data) {
+      return data.keys().hasOnly(['tipo', 'titulo', 'cuandoSeUsa', 'contenido', 'enlaceOneDrive',
+          'expedienteId', 'analisisId', 'estado', 'autor', 'fecha', 'revision']) &&
+        data.tipo in ['Plantilla', 'Ejemplo', 'Criterio', 'Correccion'] &&
+        data.estado in ['Pendiente', 'Aprobado', 'Devuelto', 'Desactivado'] &&
+        hasLength(data.titulo, 5, 120) &&
+        hasLength(data.cuandoSeUsa, 5, 500) &&
+        hasLength(data.contenido, 20, 60000) &&
+        (data.tipo != 'Correccion' ||
+          (data.get('expedienteId', null) is string && data.get('analisisId', null) is string));
+    }
+
     // Mirrors the limits in src/lib/expedient-transfer.ts: closed here as Transferido,
     // with where it went and why.
     function isValidTransfer(data) {
@@ -211,6 +272,21 @@ service cloud.firestore {
               : getAfter(expedientPath(expedientId)).data.creadoPor == request.auth.uid)) ||
            isValidNote(expedientId));
         allow update, delete: if false;
+      }
+
+      // Assistant analyses (src/lib/assistant.ts): only added; a rating is written once.
+      match /analisisIA/{analysisId} {
+        allow get, list: if canReadExpedient(get(expedientPath(expedientId)).data);
+        allow create: if isOperationalUser() && isValidAnalysis(expedientId);
+        allow update: if isOperationalUser() && isValidRating(expedientId);
+        allow delete: if false;
+
+        match /mensajes/{messageId} {
+          allow get, list: if canReadExpedient(get(expedientPath(expedientId)).data);
+          allow create: if isOperationalUser() &&
+            isValidAssistantMessage(expedientId, analysisId);
+          allow update, delete: if false;
+        }
       }
     }
 
@@ -351,6 +427,38 @@ service cloud.firestore {
         resource.data.responsableId == request.auth.uid &&
         request.resource.data.responsableId == resource.data.responsableId;
       allow delete: if signedInWithActiveProfile() && resource.data.responsableId == request.auth.uid;
+    }
+
+    // Training contributions (src/lib/training.ts). The author sees and fixes their own while
+    // pending or returned; only an Administrator reviews; approved ones teach everyone.
+    match /aportesIA/{contributionId} {
+      allow get, list: if signedInWithActiveProfile() &&
+        (resource.data.autor.uid == request.auth.uid ||
+          isAdministrator() ||
+          (resource.data.estado == 'Aprobado' && isOperationalUser()));
+      allow create: if isOperationalUser() &&
+        isValidContribution(request.resource.data) &&
+        request.resource.data.autor.uid == request.auth.uid &&
+        request.resource.data.estado == 'Pendiente' &&
+        !request.resource.data.keys().hasAny(['revision']) &&
+        request.resource.data.fecha == request.time;
+      allow update: if isValidContribution(request.resource.data) &&
+        ((isAdministrator() &&
+          !request.resource.data.diff(resource.data).affectedKeys().hasAny(['autor', 'fecha'])) ||
+         (isOperationalUser() &&
+          resource.data.autor.uid == request.auth.uid &&
+          resource.data.estado in ['Pendiente', 'Devuelto'] &&
+          request.resource.data.estado == 'Pendiente' &&
+          !request.resource.data.diff(resource.data).affectedKeys()
+            .hasAny(['autor', 'fecha', 'revision', 'tipo'])));
+      allow delete: if false;
+    }
+
+    // The assistant's manual: approved contributions compiled by the Administrator.
+    match /manualIA/{partId} {
+      allow get, list: if isOperationalUser();
+      allow create, update: if isAdministrator();
+      allow delete: if false;
     }
   }
 }
