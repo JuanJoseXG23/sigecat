@@ -106,3 +106,17 @@ test('si las reglas rechazan el guardado, el mensaje lo dice', async () => {
     (error) => error instanceof HttpError && /No se pudo guardar/.test(error.message),
   )
 })
+
+test('el fetch de Workers se llama sin el cliente como `this`', async () => {
+  // En Cloudflare, llamar a fetch con otro `this` lanza "Illegal invocation".
+  const original = globalThis.fetch
+  globalThis.fetch = function (this: unknown) {
+    if (this !== undefined && this !== globalThis) throw new TypeError('Illegal invocation')
+    return Promise.resolve(Response.json({ fields: {} }))
+  } as typeof fetch
+  try {
+    assert.deepEqual(await new FirestoreClient('p', 'tok').getDocument('usuarios/ana'), {})
+  } finally {
+    globalThis.fetch = original
+  }
+})

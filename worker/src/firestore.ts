@@ -70,7 +70,8 @@ export class FirestoreClient {
   constructor(
     private readonly projectId: string,
     private readonly idToken: string,
-    private readonly fetchFn: typeof fetch = fetch,
+    // Se envuelve: en Workers, fetch guardado en un objeto y llamado desde él falla.
+    private readonly fetchFn: typeof fetch = (input, init) => fetch(input, init),
   ) {
     this.root = `projects/${projectId}/databases/(default)/documents`
   }
