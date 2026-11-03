@@ -19,7 +19,14 @@ const analysisOutput = {
 }
 
 /** Escenario: Ana gestiona e1; Luis lo tuvo antes. */
-function setup(overrides: { profile?: Record<string, unknown>; ai?: Partial<AssistantAI> } = {}) {
+function setup(
+  overrides: {
+    profile?: Record<string, unknown>
+    ai?: Partial<AssistantAI>
+    /** KV sin cuota de escritura: `put` falla. */
+    counterFails?: boolean
+  } = {},
+) {
   const docs = new Map<string, Record<string, unknown>>([
     [
       'usuarios/ana',
@@ -44,7 +51,10 @@ function setup(overrides: { profile?: Record<string, unknown>; ai?: Partial<Assi
   const counters = new Map<string, string>()
   const limits: CounterStore = {
     get: async (key) => counters.get(key) ?? null,
-    put: async (key, value) => void counters.set(key, value),
+    put: async (key, value) => {
+      if (overrides.counterFails) throw new Error('KV put() limit exceeded for the day.')
+      counters.set(key, value)
+    },
   }
   const calls = { upload: 0, analyze: 0, deleted: [] as string[] }
   const ai: AssistantAI = {
@@ -71,7 +81,12 @@ function setup(overrides: { profile?: Record<string, unknown>; ai?: Partial<Assi
       return { uid: token.slice(4) }
     },
     firestore: () => ({
-      getDocument: async (path) => docs.get(path) ?? null,
+      getDocument: async (path) => {
+        // Como las reglas: una cuenta desactivada ni siquiera lee su propio perfil.
+        if (path.startsWith('usuarios/') && docs.get(path)?.activo === false)
+          throw new HttpError(403, 'No tienes acceso a este expediente.')
+        return docs.get(path) ?? null
+      },
       listDocuments: async () => [],
       commit: async (writes) => void commits.push(writes),
     }),
@@ -200,4 +215,26 @@ test('la pregunta y la respuesta quedan juntas con su historial', async () => {
   assert.equal(answer.create.data.uid, 'ana')
   assert.equal(history.create.data.accion, 'Pregunta al asistente IA')
   assert.equal(counters.get('pregunta:ana:2026-11-03'), '1')
+})
+
+test('si el contador falla, el análisis guardado igual se entrega', async () => {
+  const { routes, env, commits } = setup({ counterFails: true })
+  const response = await routes['/analizar'](analyzeRequest('tok-ana'), env)
+  assert.equal(response.status, 200)
+  assert.equal(commits.length, 1)
+})
+
+test('quitar datos personales admite hasta 40.000 caracteres', async () => {
+  const { routes, env } = setup()
+  const anonymize = (texto: string) =>
+    routes['/anonimizar'](
+      new Request('https://w.dev/anonimizar', {
+        method: 'POST',
+        headers: { Authorization: 'Bearer tok-ana', 'Content-Type': 'application/json' },
+        body: JSON.stringify({ texto }),
+      }),
+      env,
+    )
+  assert.equal(await status(anonymize('x'.repeat(40_000))), 200)
+  assert.equal(await status(anonymize('x'.repeat(40_001))), 400)
 })

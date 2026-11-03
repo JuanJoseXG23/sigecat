@@ -783,3 +783,17 @@ test('solo el Administrador cuenta los análisis de todos los expedientes', asyn
   await assertFails(count('coordinator'))
   await assertFails(count('ana'))
 })
+
+test('una respuesta del asistente admite hasta 40.000 caracteres', async () => {
+  await seedAnalysis()
+  const message = (id: string, texto: string) =>
+    setDoc(doc(as('ana'), `expedientes/e1/analisisIA/a1/mensajes/${id}`), {
+      autor: 'Asistente',
+      texto,
+      uid: 'ana',
+      nombreCompleto: 'Ana',
+      fecha: serverTimestamp(),
+    })
+  await assertSucceeds(message('largo', 'x'.repeat(40_000)))
+  await assertFails(message('demasiado', 'x'.repeat(40_001)))
+})

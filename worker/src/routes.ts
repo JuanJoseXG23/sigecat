@@ -53,9 +53,11 @@ export interface Deps {
 }
 
 const MAX_PDF_BYTES = 32 * 1024 * 1024
-const MAX_TEXT_LENGTH = 60_000
+// El texto anonimizado sale completo: más de unos 40.000 caracteres no cabe en la respuesta.
+const MAX_TEXT_LENGTH = 40_000
 const OPERATIONAL_ROLES = ['Administrador', 'Coordinador', 'Funcionario']
 const MANUAL_SEPARATOR = '\n\n---\n\n'
+const SIGN_IN_AGAIN = 'Vuelve a iniciar sesión.'
 
 type Profile = Pick<UserProfile, 'uid' | 'rol' | 'nombreCompleto'>
 
@@ -64,8 +66,12 @@ async function authenticate(request: Request, env: Env, deps: Deps) {
   const token = bearerToken(request)
   const { uid } = await deps.verify(token, env.FIREBASE_PROJECT_ID)
   const db = deps.firestore(env.FIREBASE_PROJECT_ID, token)
-  const data = await db.getDocument(`usuarios/${uid}`)
-  if (!data || data.activo !== true) throw new HttpError(401, 'Vuelve a iniciar sesión.')
+  // Las reglas no dejan leer su perfil a una cuenta desactivada: eso también es "sin sesión".
+  const data = await db.getDocument(`usuarios/${uid}`).catch((error: unknown) => {
+    if (error instanceof HttpError && error.status === 403) throw new HttpError(401, SIGN_IN_AGAIN)
+    throw error
+  })
+  if (!data || data.activo !== true) throw new HttpError(401, SIGN_IN_AGAIN)
   if (!OPERATIONAL_ROLES.includes(String(data.rol)))
     throw new HttpError(403, 'Tu rol no puede usar el asistente.')
   const profile: Profile = {
@@ -99,8 +105,22 @@ async function loadManual(db: ReturnType<Deps['firestore']>, parts: number): Pro
 }
 
 /**
- * Comprueba tipo, tamaño y la firma `%PDF-` mirando solo el primer fragmento, y devuelve el
- * flujo completo sin haberlo leído entero (el plan gratuito de Workers da poca CPU).
+ * Suma el uso sin poner en riesgo el resultado ya guardado: si KV falla (el plan gratuito
+ * admite 1.000 escrituras al día), se registra y la respuesta sigue siendo un éxito. Así nadie
+ * repite, y paga dos veces, un análisis que sí quedó.
+ */
+async function countSafely(...args: Parameters<typeof countUse>): Promise<void> {
+  try {
+    await countUse(...args)
+  } catch (error) {
+    console.error('No se contó el uso', error)
+  }
+}
+
+/**
+ * Comprueba tipo, tamaño y la firma `%PDF-` mirando solo el primer fragmento, sin decodificar
+ * el archivo. Ojo: el SDK (`toFile` en ai.ts) sí junta el PDF en memoria antes de subirlo; el
+ * costo de CPU de eso se mide al publicar (worker/README.md).
  */
 async function pdfBody(request: Request): Promise<ReadableStream<Uint8Array>> {
   const type = request.headers.get('Content-Type') ?? ''
@@ -205,7 +225,7 @@ export function createRoutes(deps: Deps): Record<string, Route> {
         },
       },
     ])
-    await countUse(deps.limits(env), uid, 'analisis', deps.now())
+    await countSafely(deps.limits(env), uid, 'analisis', deps.now())
     return Response.json({ analisisId: analysisId })
   }
 
@@ -264,7 +284,7 @@ export function createRoutes(deps: Deps): Record<string, Route> {
         },
       },
     ])
-    await countUse(deps.limits(env), uid, 'pregunta', deps.now())
+    await countSafely(deps.limits(env), uid, 'pregunta', deps.now())
     return Response.json({ ok: true })
   }
 
@@ -280,7 +300,7 @@ export function createRoutes(deps: Deps): Record<string, Route> {
     const text = await withUploadedPdf(ai, body, name, (fileId) =>
       ai.transcribe({ model: config.modelo, fileId }),
     )
-    await countUse(deps.limits(env), uid, 'analisis', deps.now())
+    await countSafely(deps.limits(env), uid, 'analisis', deps.now())
     return Response.json({ texto: text })
   }
 
@@ -292,7 +312,7 @@ export function createRoutes(deps: Deps): Record<string, Route> {
     const config = await loadConfig(db)
     await guard(env, uid, 'pregunta', config.limitePreguntasDiario)
     const result = await deps.ai(env).anonymize({ model: config.modelo, text })
-    await countUse(deps.limits(env), uid, 'pregunta', deps.now())
+    await countSafely(deps.limits(env), uid, 'pregunta', deps.now())
     return Response.json({ texto: result })
   }
 

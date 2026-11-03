@@ -75,7 +75,11 @@ export class FirestoreClient {
     this.root = `projects/${projectId}/databases/(default)/documents`
   }
 
-  private async request(url: string, init: RequestInit = {}): Promise<Response> {
+  private async request(
+    url: string,
+    init: RequestInit = {},
+    deniedMessage = 'No tienes acceso a este expediente.',
+  ): Promise<Response> {
     const response = await this.fetchFn(url, {
       ...init,
       headers: {
@@ -84,8 +88,7 @@ export class FirestoreClient {
       },
     })
     if (response.ok || response.status === 404) return response
-    if (response.status === 401 || response.status === 403)
-      throw new HttpError(403, 'No tienes acceso a este expediente.')
+    if (response.status === 401 || response.status === 403) throw new HttpError(403, deniedMessage)
     console.error('Firestore', response.status, await response.text())
     throw new HttpError(502, 'No fue posible comunicarse con la base de datos.')
   }
@@ -121,20 +124,30 @@ export class FirestoreClient {
     return result
   }
 
-  /** Todas las escrituras se aplican juntas o ninguna, como un writeBatch. */
+  /**
+   * Todas las escrituras se aplican juntas o ninguna, como un writeBatch. Si las reglas lo
+   * rechazan (por ejemplo, el expediente cambió de responsable mientras Claude respondía), se
+   * dice que no se guardó, no que falta acceso.
+   */
   async commit(writes: CommitWrite[]): Promise<void> {
-    await this.request(`https://firestore.googleapis.com/v1/${this.root}:commit`, {
-      method: 'POST',
-      body: JSON.stringify({
-        writes: writes.map(({ create }) => ({
-          update: { name: `${this.root}/${create.path}`, fields: toFirestoreFields(create.data) },
-          currentDocument: { exists: false },
-          updateTransforms: create.serverTimestampFields.map((fieldPath) => ({
-            fieldPath,
-            setToServerValue: 'REQUEST_TIME',
+    const denied =
+      'No se pudo guardar el resultado: puede que el expediente ya no esté a tu cargo. Recarga e intenta de nuevo.'
+    await this.request(
+      `https://firestore.googleapis.com/v1/${this.root}:commit`,
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          writes: writes.map(({ create }) => ({
+            update: { name: `${this.root}/${create.path}`, fields: toFirestoreFields(create.data) },
+            currentDocument: { exists: false },
+            updateTransforms: create.serverTimestampFields.map((fieldPath) => ({
+              fieldPath,
+              setToServerValue: 'REQUEST_TIME',
+            })),
           })),
-        })),
-      }),
-    })
+        }),
+      },
+      denied,
+    )
   }
 }

@@ -30,15 +30,32 @@ const FAILED = 'No se pudo analizar; intenta de nuevo.'
 
 type Message = Anthropic.Beta.BetaMessage
 
-function ensureComplete(message: Message): void {
-  if (message.stop_reason === 'refusal' || message.stop_reason === 'max_tokens') {
-    console.error('Respuesta incompleta', message.stop_reason, message.stop_details)
+/**
+ * Una respuesta cortada por largo no se arregla reintentando (se cobraría igual): `tooLong`
+ * dice qué hacer distinto. Una negativa del modelo sí puede reintentarse.
+ */
+function ensureComplete(message: Message, tooLong: string): void {
+  if (message.stop_reason === 'max_tokens') {
+    console.error('Respuesta cortada por largo', message.usage)
+    throw new HttpError(422, tooLong)
+  }
+  if (message.stop_reason === 'refusal') {
+    console.error('Respuesta rechazada', message.stop_details)
     throw new HttpError(502, FAILED)
   }
 }
 
-function textOf(message: Message): string {
-  ensureComplete(message)
+const TOO_LONG = {
+  analysis:
+    'La petición es muy extensa para analizarla completa. Si trae anexos largos, adjunta solo el escrito de la petición.',
+  answer:
+    'La respuesta salió demasiado larga. Haz una pregunta más corta o pide la respuesta por partes.',
+  transcription: 'El documento es muy extenso para transcribirlo: pega el texto directamente.',
+  anonymized: 'El texto es muy extenso: divídelo en partes.',
+}
+
+function textOf(message: Message, tooLong: string): string {
+  ensureComplete(message, tooLong)
   const text = message.content
     .flatMap((block) => (block.type === 'text' ? [block.text] : []))
     .join('')
@@ -87,7 +104,7 @@ export async function analyzePetition(
       },
     ],
   })
-  ensureComplete(message)
+  ensureComplete(message, TOO_LONG.analysis)
   if (!message.parsed_output) throw new HttpError(502, FAILED)
   return { analysis: message.parsed_output, usage: toUsage(message.usage) }
 }
@@ -104,7 +121,7 @@ export async function answerQuestion(
     output_config: { effort: options.effort },
     messages: options.messages,
   })
-  return { text: textOf(message), usage: toUsage(message.usage) }
+  return { text: textOf(message, TOO_LONG.answer), usage: toUsage(message.usage) }
 }
 
 /** Texto literal de una plantilla en PDF; los espacios para rellenar quedan entre corchetes. */
@@ -130,7 +147,7 @@ export async function transcribePdf(
       },
     ],
   })
-  return textOf(message)
+  return textOf(message, TOO_LONG.transcription)
 }
 
 /** El mismo texto, con los datos personales reemplazados por campos entre corchetes. */
@@ -150,5 +167,5 @@ export async function anonymizeText(
       },
     ],
   })
-  return textOf(message)
+  return textOf(message, TOO_LONG.anonymized)
 }

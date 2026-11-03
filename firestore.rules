@@ -135,7 +135,7 @@ service cloud.firestore {
         data.autor in ['Funcionario', 'Asistente'] &&
         data.texto is string &&
         data.texto.size() >= 1 &&
-        data.texto.size() <= 20000 &&
+        data.texto.size() <= 40000 &&
         data.uid == request.auth.uid &&
         data.fecha == request.time &&
         exists(/databases/$(database)/documents/expedientes/$(expedientId)/analisisIA/$(analysisId)) &&

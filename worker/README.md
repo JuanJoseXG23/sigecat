@@ -44,4 +44,16 @@ El plan gratuito da 10 ms de CPU por solicitud (la espera de red no cuenta). Con
 tail` abierto se ve el `cpuTime` de cada solicitud. Si los análisis lo superan de forma
 repetida, el plan pago de Workers cuesta 5 USD al mes.
 
+El riesgo es real: el SDK de Anthropic (`toFile` en `src/ai.ts`) junta el PDF completo en memoria
+antes de subirlo, así que un PDF grande consume más CPU que uno pequeño. Medir con el PDF más
+pesado que se espere (cerca de 32 MB). Si no alcanza y no se quiere pagar, la alternativa es
+subirlo a la Files API con `fetch` y un cuerpo multipart en flujo.
+
 Medición: _pendiente del primer análisis real._
+
+## Cupo diario y KV
+
+El cupo por usuario se cuenta en Workers KV, cuyo plan gratuito admite **1.000 escrituras al día**
+para toda la cuenta (una por análisis o pregunta exitosa). Si se agotan, el resultado igual se
+guarda y se entrega, pero ese día deja de contarse el cupo; el tope real sigue siendo el límite de
+gasto de la Consola de Anthropic.

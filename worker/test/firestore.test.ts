@@ -98,3 +98,11 @@ test('el commit crea sin sobrescribir y pone la hora del servidor', async () => 
     updateTransforms: [{ fieldPath: 'fecha', setToServerValue: 'REQUEST_TIME' }],
   })
 })
+
+test('si las reglas rechazan el guardado, el mensaje lo dice', async () => {
+  const denied = fakeFetch(403, { error: { status: 'PERMISSION_DENIED' } })
+  await assert.rejects(
+    new FirestoreClient('p', 'tok', denied.fetchFn).commit([]),
+    (error) => error instanceof HttpError && /No se pudo guardar/.test(error.message),
+  )
+})
