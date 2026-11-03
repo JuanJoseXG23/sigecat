@@ -98,8 +98,8 @@ mismo token, lee por la API REST de Firestore el perfil del usuario y el expedie
 expediente, el Worker tampoco. No se guarda ninguna credencial de Firebase en Cloudflare.
 
 **Quién guarda el resultado.** El Worker escribe el análisis y su historial en Firestore con el
-token del usuario (un solo `commit` de la API REST), sujeto a las mismas reglas. Así el análisis
-pagado no se pierde si el funcionario cierra la pestaña antes de que termine. Limitación aceptada:
+token del usuario (un solo `commit` de la API REST), sujeto a las mismas reglas. Así el
+navegador solo recibe el id del análisis y lo lee de Firestore como cualquier otro dato. Limitación aceptada:
 un usuario con acceso podría escribir un "análisis" a mano con su token; no tiene efecto sobre el
 expediente y queda con su nombre.
 
@@ -146,8 +146,9 @@ Una tarjeta **Asistente IA** en el detalle del expediente, debajo del resumen:
 - **Sin análisis**: texto breve de qué hace y botón **Analizar petición**. El diálogo pide el PDF
   (recordando que es el mismo de OneDrive), muestra el nombre y tamaño, y avisa los límites
   (32 MB, 100 páginas).
-- **Mientras analiza**: mensaje de progreso ("Leyendo la petición…"); se puede cerrar la ventana,
-  el resultado aparece al volver.
+- **Mientras analiza**: mensaje de progreso ("Leyendo la petición…") y aviso de no cerrar la
+  ventana: el plan gratuito de Workers corta el trabajo poco después de que el navegador se
+  desconecta, y un análisis interrumpido no se guarda (Anthropic sí lo cobra).
 - **Resultado**, en secciones plegables: resumen, tipo y pretensiones, término sugerido con
   fundamento (comparado con el término del tipo de trámite del expediente; si no coinciden, se
   resalta), dependencia sugerida, faltantes, alertas y **borrador** con botón **Copiar**.
