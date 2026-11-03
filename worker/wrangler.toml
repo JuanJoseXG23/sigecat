@@ -12,4 +12,4 @@ ALLOWED_ORIGINS = "https://juanjosexg23.github.io,http://localhost:5173"
 # Cupo diario por usuario. El id sale de `npx wrangler kv namespace create LIMITS`.
 [[kv_namespaces]]
 binding = "LIMITS"
-id = "PENDIENTE"
+id = "b865482eef0f4f31994da58419bfc9c2"
