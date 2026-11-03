@@ -1,0 +1,15 @@
+# Worker del asistente IA de SIGECAT. La clave de Anthropic NO va aquí: se carga con
+# `npx wrangler secret put ANTHROPIC_API_KEY` y queda cifrada en Cloudflare.
+name = "sigecat-asistente"
+main = "src/index.ts"
+compatibility_date = "2026-10-20"
+compatibility_flags = ["nodejs_compat"]
+
+[vars]
+FIREBASE_PROJECT_ID = "sigecat-7c6ec"
+ALLOWED_ORIGINS = "https://juanjosexg23.github.io,http://localhost:5173"
+
+# Cupo diario por usuario. El id sale de `npx wrangler kv namespace create LIMITS`.
+[[kv_namespaces]]
+binding = "LIMITS"
+id = "PENDIENTE"

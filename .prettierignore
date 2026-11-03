@@ -2,3 +2,5 @@ package-lock.json
 dist
 node_modules
 secrets
+.wrangler
+.superpowers

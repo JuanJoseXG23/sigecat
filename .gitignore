@@ -9,3 +9,5 @@ service-account*.json
 firebase-service-account*.json
 secrets/
 backups/
+.wrangler/
+.dev.vars
