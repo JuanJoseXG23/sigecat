@@ -22,12 +22,13 @@ export const QUICK_QUESTIONS: readonly string[] = [
 
 export const DEFAULT_ASSISTANT_CONFIG: Omit<AssistantConfig, 'fechaActualizacion'> = {
   modelo: 'claude-sonnet-5-5',
-  esfuerzo: 'medium',
+  // Bajo por defecto: el razonamiento se cobra como respuesta, y para peticiones alcanza.
+  esfuerzo: 'low',
   limiteAnalisisDiario: 20,
   limitePreguntasDiario: 60,
   instruccionesBase: '',
   versionManual: 0,
-  partesManual: 0,
+  partesManual: {},
   tokensManual: 0,
 }
 

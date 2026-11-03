@@ -111,20 +111,23 @@ OneDrive), `expedienteId?` y `expedienteRadicado?` (expediente relacionado), `re
 
 Zona de entrenamiento del asistente: `tipo` (`Plantilla`, `Ejemplo`, `Criterio`, `Correccion`),
 `titulo`, `cuandoSeUsa`, `contenido` (solo texto; el original queda en OneDrive),
-`enlaceOneDrive?`, `expedienteId?` y `analisisId?` (las correcciones), `estado` (`Pendiente`,
+`enlaceOneDrive?`, `expedienteId?` y `analisisId?` (las correcciones), `tiposTramite?` (ids; sin
+ninguno aplica a todos), `estado` (`Pendiente`,
 `Aprobado`, `Devuelto`, `Desactivado`), `autor { uid, nombreCompleto }`, `fecha`,
 `revision? { uid, nombreCompleto, fecha, comentario? }`. Crea cualquier usuario operativo, como
 Pendiente; su autor lo corrige mientras esté Pendiente o Devuelto; solo el Administrador aprueba,
 devuelve o desactiva. Leen su autor, el Administrador y, si está aprobado, los usuarios operativos.
 Nunca se borra.
 
-## `manualIA/{parte}` y `configuracion/asistenteIA`
+## `manualIA/{seccion}-{n}` y `configuracion/asistenteIA`
 
-`manualIA/parte-0…n`: `texto` con todos los aportes aprobados, por partes de menos de 900 KB. Se
-recompila al aprobar o desactivar un aporte, en el mismo lote. `configuracion/asistenteIA`:
-`modelo`, `esfuerzo`, `limiteAnalisisDiario`, `limitePreguntasDiario`, `instruccionesBase`,
-`versionManual`, `partesManual`, `tokensManual`, `fechaActualizacion`. Escribe solo el
-Administrador; el manual lo leen los usuarios operativos.
+El manual con los aportes aprobados, por secciones: `general-0…n` (aportes sin tipo de trámite) y
+`{tipoTramiteId}-0…n`. Cada parte tiene `texto` y pesa menos de 900 KB. Cada análisis lee solo lo
+general y la sección del tipo de trámite de su expediente. Se recompila al aprobar o desactivar un
+aporte, en el mismo lote, y con `npm run training:import`. `configuracion/asistenteIA`: `modelo`,
+`esfuerzo`, `limiteAnalisisDiario`, `limitePreguntasDiario`, `instruccionesBase`, `versionManual`,
+`partesManual` (`{ seccion: partes }`), `tokensManual` (lo que recibe el análisis más grande),
+`fechaActualizacion`. Escribe solo el Administrador; el manual lo leen los usuarios operativos.
 
 ## Colas de correo
 

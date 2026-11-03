@@ -7,6 +7,7 @@ import {
   QUESTION_ACTION,
 } from '../../src/lib/assistant'
 import { canManageExpedient } from '../../src/lib/permissions'
+import { GENERAL_SECTION } from '../../src/lib/training'
 import type { AssistantConfig, AssistantModel, TokenUsage } from '../../src/types/assistant'
 import type { Expedient } from '../../src/types/expedient'
 import type { UserProfile } from '../../src/types/user'
@@ -97,10 +98,22 @@ async function loadConfig(db: ReturnType<Deps['firestore']>) {
   return { ...DEFAULT_ASSISTANT_CONFIG, ...stored } as Omit<AssistantConfig, 'fechaActualizacion'>
 }
 
-async function loadManual(db: ReturnType<Deps['firestore']>, parts: number): Promise<string> {
-  const texts = await Promise.all(
-    Array.from({ length: parts }, (_, index) => db.getDocument(`manualIA/parte-${index}`)),
-  )
+/**
+ * Lo general del manual más la sección del tipo de trámite del expediente. Una configuración
+ * de antes de las secciones (`partesManual` numérico) se lee como `parte-0…n`.
+ */
+async function loadManual(
+  db: ReturnType<Deps['firestore']>,
+  parts: AssistantConfig['partesManual'] | number,
+  procedureTypeId?: string,
+): Promise<string> {
+  const ids =
+    typeof parts === 'number'
+      ? Array.from({ length: parts }, (_, index) => `parte-${index}`)
+      : [GENERAL_SECTION, procedureTypeId]
+          .filter((key): key is string => Boolean(key) && Boolean(parts[key!]))
+          .flatMap((key) => Array.from({ length: parts[key] }, (_, index) => `${key}-${index}`))
+  const texts = await Promise.all(ids.map((id) => db.getDocument(`manualIA/${id}`)))
   return texts.map((part) => String(part?.texto ?? '')).join(MANUAL_SEPARATOR)
 }
 
@@ -186,7 +199,12 @@ export function createRoutes(deps: Deps): Record<string, Route> {
     const expedient = await managedExpedient(db, profile, expedientId)
     const config = await loadConfig(db)
     await guard(env, uid, 'analisis', config.limiteAnalisisDiario)
-    const system = buildSystem(config.instruccionesBase, await loadManual(db, config.partesManual))
+    const manual = await loadManual(
+      db,
+      config.partesManual,
+      expedient.tipoTramiteId as string | undefined,
+    )
+    const system = buildSystem(config.instruccionesBase, manual)
     const ai = deps.ai(env)
     const { analysis, usage } = await withUploadedPdf(ai, body, name, (fileId) =>
       ai.analyze({
@@ -237,7 +255,7 @@ export function createRoutes(deps: Deps): Record<string, Route> {
     if (questionError) throw new HttpError(400, questionError)
     const expedientId = String(body.expedienteId ?? '')
     const analysisId = String(body.analisisId ?? '')
-    await managedExpedient(db, profile, expedientId)
+    const expedient = await managedExpedient(db, profile, expedientId)
     const config = await loadConfig(db)
     await guard(env, uid, 'pregunta', config.limitePreguntasDiario)
     if (!analysisId || analysisId.includes('/')) throw new HttpError(400, 'Falta el análisis.')
@@ -253,7 +271,12 @@ export function createRoutes(deps: Deps): Record<string, Route> {
           (a.autor === 'Funcionario' ? -1 : 1) - (b.autor === 'Funcionario' ? -1 : 1),
       )
       .map((data) => ({ autor: String(data.autor), texto: String(data.texto) }))
-    const system = buildSystem(config.instruccionesBase, await loadManual(db, config.partesManual))
+    const manual = await loadManual(
+      db,
+      config.partesManual,
+      expedient.tipoTramiteId as string | undefined,
+    )
+    const system = buildSystem(config.instruccionesBase, manual)
     const { text, usage } = await deps.ai(env).answer({
       model: config.modelo,
       effort: config.esfuerzo,

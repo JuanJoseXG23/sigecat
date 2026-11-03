@@ -127,6 +127,14 @@ El asistente de los expedientes y la Zona de entrenamiento usan un Worker de Clo
 clave y la medición de CPU están en [worker/README.md](worker/README.md). Orden al publicar un
 cambio que toque ambos: Worker, reglas de Firestore y luego el sitio.
 
+Para cargar aportes ya revisados al manual del asistente (por ejemplo, respuestas anteriores sin
+datos personales) en `scripts/data/*.json`:
+
+```powershell
+npm run training:import -- --dry-run   # valida y muestra el tamaño del manual
+npm run training:import                # carga scripts/data/aportes-iniciales.json y recompila
+```
+
 ## Alertas de vencimiento por correo
 
 Las alertas no usan Cloud Functions ni proveedores de pago. El archivo

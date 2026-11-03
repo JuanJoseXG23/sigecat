@@ -15,7 +15,12 @@ import {
   writeBatch,
 } from 'firebase/firestore'
 import { DEFAULT_ASSISTANT_CONFIG } from '@/lib/assistant'
-import { compileManual, getContributionError, getManualStatus } from '@/lib/training'
+import {
+  compileManualSections,
+  getContributionError,
+  getManualStatus,
+  manualPartIds,
+} from '@/lib/training'
 import { firestore } from '@/services/firebase'
 import type {
   AssistantConfig,
@@ -43,6 +48,7 @@ function toFields(input: ContributionInput) {
     ...(link ? { enlaceOneDrive: link } : {}),
     ...(input.expedienteId ? { expedienteId: input.expedienteId } : {}),
     ...(input.analisisId ? { analisisId: input.analisisId } : {}),
+    ...(input.tiposTramite?.length ? { tiposTramite: input.tiposTramite } : {}),
   }
 }
 
@@ -116,21 +122,24 @@ export async function reviewContribution(
   const current = { ...(snapshot.data() as Omit<Contribution, 'id'>), id, ...update }
   const others = (await listApprovedContributions()).filter((item) => item.id !== id)
   const approved = decision === 'Aprobado' ? [...others, current as Contribution] : others
-  const manual = compileManual(approved)
-  if (decision === 'Aprobado' && getManualStatus(manual.tokens) === 'bloqueado')
+  const manual = compileManualSections(approved)
+  if (decision === 'Aprobado' && getManualStatus(manual.maxTokens) === 'bloqueado')
     throw new Error('El manual llegó a su tamaño máximo: desactiva aportes antes de aprobar más.')
 
   const batch = writeBatch(firestore)
   batch.update(ref, update)
-  manual.parts.forEach((texto, index) =>
-    batch.set(doc(firestore, MANUAL, `parte-${index}`), { texto }),
-  )
+  const partesManual: Record<string, number> = {}
+  for (const [key, parts] of Object.entries(manual.sections)) {
+    partesManual[key] = parts.length
+    parts.forEach((texto, index) => batch.set(doc(firestore, MANUAL, `${key}-${index}`), { texto }))
+  }
+  // Sin merge: así desaparecen las secciones que quedaron vacías al desactivar.
+  batch.set(doc(firestore, ...CONFIG_PATH), { partesManual }, { mergeFields: ['partesManual'] })
   batch.set(
     doc(firestore, ...CONFIG_PATH),
     {
       versionManual: increment(1),
-      partesManual: manual.parts.length,
-      tokensManual: manual.tokens,
+      tokensManual: manual.maxTokens,
       fechaActualizacion: serverTimestamp(),
     },
     { merge: true },
@@ -178,9 +187,7 @@ export async function estimateAssistantStorageBytes(
 ): Promise<{ bytes: number; analyses: number }> {
   const encoder = new TextEncoder()
   const parts = await Promise.all(
-    Array.from({ length: config.partesManual }, (_, index) =>
-      getDoc(doc(firestore, MANUAL, `parte-${index}`)),
-    ),
+    manualPartIds(config.partesManual).map((id) => getDoc(doc(firestore, MANUAL, id))),
   )
   const manualBytes = parts.reduce(
     (total, part) => total + encoder.encode(String(part.data()?.texto ?? '')).length,

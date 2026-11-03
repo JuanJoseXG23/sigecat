@@ -61,7 +61,11 @@ export function buildExpedientContext(expedient: Record<string, unknown>): strin
     .join('\n')
 }
 
-export const ANALYSIS_REQUEST = `Analiza el derecho de petición adjunto para el expediente descrito arriba. En textoPeticion transcribe el escrito de la petición sin resumirlo, hasta unas 3.000 palabras; de los anexos (certificados, planos, copias de documentos) escribe solo su título y número de páginas, no su contenido.`
+/**
+ * La petición no se transcribe entera: los tokens de respuesta cuestan cinco veces más que los
+ * de entrada. Los apartes clave bastan para las preguntas de seguimiento.
+ */
+export const ANALYSIS_REQUEST = `Analiza el derecho de petición adjunto para el expediente descrito arriba. En textoPeticion copia textualmente solo los apartes clave del escrito (qué pide, por qué y los datos que identifican el caso), máximo 400 palabras en total; de los anexos escribe solo su título. Sé conciso en todas las secciones salvo el borrador.`
 
 export function buildQuestionMessages(
   analysis: Record<string, unknown>,

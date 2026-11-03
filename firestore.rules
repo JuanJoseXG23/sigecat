@@ -146,10 +146,12 @@ service cloud.firestore {
       return value is string && value.size() >= min && value.size() <= max;
     }
 
-    // Mirrors CONTRIBUTION_TYPES, the limits and getContributionError in src/lib/training.ts.
+    // Mirrors CONTRIBUTION_TYPES, the limits, MAX_PROCEDURE_TYPES and getContributionError in
+    // src/lib/training.ts.
     function isValidContribution(data) {
       return data.keys().hasOnly(['tipo', 'titulo', 'cuandoSeUsa', 'contenido', 'enlaceOneDrive',
-          'expedienteId', 'analisisId', 'estado', 'autor', 'fecha', 'revision']) &&
+          'expedienteId', 'analisisId', 'tiposTramite', 'estado', 'autor', 'fecha', 'revision']) &&
+        (data.get('tiposTramite', []) is list && data.get('tiposTramite', []).size() <= 30) &&
         data.tipo in ['Plantilla', 'Ejemplo', 'Criterio', 'Correccion'] &&
         data.estado in ['Pendiente', 'Aprobado', 'Devuelto', 'Desactivado'] &&
         hasLength(data.titulo, 5, 120) &&

@@ -1,4 +1,4 @@
-import { RefreshCw, Sparkles } from 'lucide-react'
+import { GraduationCap, RefreshCw, Sparkles } from 'lucide-react'
 import { useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
@@ -17,13 +17,15 @@ interface AssistantPanelProps {
   expedient: Expedient
   /** Lleva a la Zona de entrenamiento con una Corrección de este análisis. */
   onTeach?: (analysisId: string) => void
+  /** Lleva a la Zona de entrenamiento para aportar la respuesta final como Ejemplo. */
+  onContributeExample?: () => void
 }
 
 /**
  * Pestaña "Asistente IA" del expediente. Quien lo gestiona analiza, pregunta y califica;
  * quien solo lo consulta ve lo que ya se hizo.
  */
-export function AssistantPanel({ expedient, onTeach }: AssistantPanelProps) {
+export function AssistantPanel({ expedient, onTeach, onContributeExample }: AssistantPanelProps) {
   const { profile } = useAuth()
   const analyses = useAnalyses(expedient.id)
   const [selectedId, setSelectedId] = useState<string>()
@@ -60,9 +62,16 @@ export function AssistantPanel({ expedient, onTeach }: AssistantPanelProps) {
           }
           action={
             canUse && (
-              <Button onClick={() => setAnalyzing(true)}>
-                <Sparkles size={17} /> Analizar petición
-              </Button>
+              <div className="flex flex-wrap justify-center gap-2">
+                <Button onClick={() => setAnalyzing(true)}>
+                  <Sparkles size={17} /> Analizar petición
+                </Button>
+                {onContributeExample && (
+                  <Button variant="outline" onClick={onContributeExample}>
+                    <GraduationCap size={17} /> Aportar la respuesta como ejemplo
+                  </Button>
+                )}
+              </div>
             )
           }
         />
@@ -92,6 +101,11 @@ export function AssistantPanel({ expedient, onTeach }: AssistantPanelProps) {
               ))}
             </select>
           </label>
+        )}
+        {canUse && onContributeExample && (
+          <Button size="sm" variant="ghost" onClick={onContributeExample}>
+            <GraduationCap size={15} /> Aportar la respuesta como ejemplo
+          </Button>
         )}
         {canUse && (
           <Button size="sm" variant="outline" onClick={() => setAnalyzing(true)}>

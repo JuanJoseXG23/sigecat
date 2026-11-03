@@ -431,7 +431,12 @@ export function ExpedientDetailPage() {
             expedient={item}
             onTeach={(analysisId) =>
               navigate(
-                `/entrenamiento?${new URLSearchParams({ tipo: 'Correccion', expedienteId: item.id, analisisId: analysisId })}`,
+                `/entrenamiento?${new URLSearchParams({ tipo: 'Correccion', expedienteId: item.id, analisisId: analysisId, tipoTramite: item.tipoTramiteId ?? '' })}`,
+              )
+            }
+            onContributeExample={() =>
+              navigate(
+                `/entrenamiento?${new URLSearchParams({ tipo: 'Ejemplo', tipoTramite: item.tipoTramiteId ?? '' })}`,
               )
             }
           />

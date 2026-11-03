@@ -14,7 +14,8 @@
     "format:check": "prettier --check .",
     "seed": "tsx scripts/seed-users.ts",
     "user:create": "tsx scripts/create-user.ts",
-    "users:sync-directory": "tsx scripts/sync-user-directory.ts"
+    "users:sync-directory": "tsx scripts/sync-user-directory.ts",
+    "training:import": "tsx scripts/import-training.ts"
   },
   "dependencies": {
     "@hookform/resolvers": "^5.0.1",

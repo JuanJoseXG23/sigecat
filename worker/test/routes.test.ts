@@ -25,6 +25,7 @@ function setup(
     ai?: Partial<AssistantAI>
     /** KV sin cuota de escritura: `put` falla. */
     counterFails?: boolean
+    docs?: Record<string, Record<string, unknown>>
   } = {},
 ) {
   const docs = new Map<string, Record<string, unknown>>([
@@ -46,6 +47,7 @@ function setup(
       },
     ],
     ['expedientes/e1/analisisIA/a1', { ...analysisOutput, modelo: 'claude-sonnet-5-5' }],
+    ...Object.entries(overrides.docs ?? {}),
   ])
   const commits: CommitWrite[][] = []
   const counters = new Map<string, string>()
@@ -237,4 +239,33 @@ test('quitar datos personales admite hasta 40.000 caracteres', async () => {
     )
   assert.equal(await status(anonymize('x'.repeat(40_000))), 200)
   assert.equal(await status(anonymize('x'.repeat(40_001))), 400)
+})
+
+test('el análisis recibe lo general y lo de su tipo de trámite, no lo de otros', async () => {
+  let manual = ''
+  const { routes, env } = setup({
+    docs: {
+      'expedientes/e1': {
+        activo: true,
+        creadoPor: 'ana',
+        funcionarioAsignado: { uid: 'ana', nombreCompleto: 'Ana' },
+        participantes: ['ana'],
+        tipoTramiteId: 't1',
+      },
+      'configuracion/asistenteIA': { partesManual: { general: 1, t1: 1, t2: 1 } },
+      'manualIA/general-0': { texto: 'GENERAL' },
+      'manualIA/t1-0': { texto: 'SOLO-T1' },
+      'manualIA/t2-0': { texto: 'SOLO-T2' },
+    },
+    ai: {
+      analyze: async (options) => {
+        manual = options.system[1].text
+        return { analysis: analysisOutput, usage: { entrada: 1, salida: 1, cache: 0 } }
+      },
+    },
+  })
+  assert.equal((await routes['/analizar'](analyzeRequest('tok-ana'), env)).status, 200)
+  assert.match(manual, /GENERAL/)
+  assert.match(manual, /SOLO-T1/)
+  assert.doesNotMatch(manual, /SOLO-T2/)
 })

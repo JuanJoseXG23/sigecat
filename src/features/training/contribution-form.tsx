@@ -9,6 +9,7 @@ import { Select } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
 import { useToast } from '@/components/ui/toast-context'
 import { useAuth } from '@/hooks/use-auth'
+import { useProcedureTypes } from '@/hooks/use-procedure-types'
 import { useSaveContribution } from '@/hooks/use-training'
 import { CONTENT_LIMITS, extractPlaceholders, getContributionError } from '@/lib/training'
 import { anonymizeExample, transcribeTemplate } from '@/services/assistant.service'
@@ -30,6 +31,7 @@ interface ContributionFormProps {
 export function ContributionForm({ initial, editingId, onSaved, onCancel }: ContributionFormProps) {
   const toast = useToast()
   const { profile } = useAuth()
+  const procedureTypes = useProcedureTypes()
   const [input, setInput] = useState<ContributionInput>({ ...EMPTY, ...initial })
   const [reviewed, setReviewed] = useState(false)
   const [reading, setReading] = useState<string>()
@@ -136,7 +138,7 @@ export function ContributionForm({ initial, editingId, onSaved, onCancel }: Cont
         />
       </Field>
 
-      {input.tipo === 'Plantilla' && (
+      {(input.tipo === 'Plantilla' || input.tipo === 'Ejemplo') && (
         <div className="flex flex-wrap gap-2">
           <Button
             size="sm"
@@ -214,6 +216,35 @@ export function ContributionForm({ initial, editingId, onSaved, onCancel }: Cont
           </label>
         </div>
       )}
+
+      <Field
+        label="Tipos de trámite a los que aplica"
+        hint="Si no marcas ninguno, el asistente lo tiene en cuenta en todos los análisis. Marcarlos ahorra costo: solo se usa en esos trámites."
+      >
+        <div className="flex max-h-40 flex-wrap gap-2 overflow-y-auto rounded-xl border border-input p-3">
+          {procedureTypes.data
+            ?.filter((type) => type.activo || input.tiposTramite?.includes(type.id))
+            .map((type) => {
+              const checked = input.tiposTramite?.includes(type.id) ?? false
+              return (
+                <label key={type.id} className="flex items-center gap-1.5 text-sm">
+                  <input
+                    type="checkbox"
+                    checked={checked}
+                    onChange={() =>
+                      set({
+                        tiposTramite: checked
+                          ? input.tiposTramite?.filter((id) => id !== type.id)
+                          : [...(input.tiposTramite ?? []), type.id],
+                      })
+                    }
+                  />
+                  {type.nombre}
+                </label>
+              )
+            }) ?? <span className="text-sm text-muted-foreground">Cargando tipos de trámite…</span>}
+        </div>
+      </Field>
 
       <Field label="Enlace del original en OneDrive" hint="Opcional, para dejar la referencia.">
         <Input

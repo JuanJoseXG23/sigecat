@@ -797,3 +797,12 @@ test('una respuesta del asistente admite hasta 40.000 caracteres', async () => {
   await assertSucceeds(message('largo', 'x'.repeat(40_000)))
   await assertFails(message('demasiado', 'x'.repeat(40_001)))
 })
+
+test('un aporte puede limitarse a unos tipos de trámite', async () => {
+  let next = 0
+  const create = (overrides: Record<string, unknown>) =>
+    setDoc(doc(as('ana'), `aportesIA/tipos-${next++}`), contribution('ana', overrides))
+  await assertSucceeds(create({ tiposTramite: ['t1', 't2'] }))
+  await assertFails(create({ tiposTramite: 't1' }))
+  await assertFails(create({ tiposTramite: Array.from({ length: 31 }, (_, i) => `t${i}`) }))
+})

@@ -4,11 +4,13 @@ import {
   canEditContribution,
   canReviewContributions,
   compileManual,
+  compileManualSections,
   estimateAnalysisCostUsd,
   estimateTokens,
   extractPlaceholders,
   getContributionError,
   getManualStatus,
+  manualPartIds,
   MAX_MANUAL_PART_BYTES,
 } from './training'
 import type { Contribution, ContributionInput } from '@/types/assistant'
@@ -116,4 +118,27 @@ test('estima el costo de un análisis según el manual y el modelo', () => {
   near(estimateAnalysisCostUsd(0, 'claude-sonnet-5-5'), 0.036)
   near(estimateAnalysisCostUsd(100_000, 'claude-sonnet-5-5'), 0.436)
   near(estimateAnalysisCostUsd(100_000, 'claude-opus-5-5'), 0.872)
+})
+
+test('el manual se separa en lo general y lo de cada tipo de trámite', () => {
+  const manual = compileManualSections([
+    approved({ titulo: 'General', contenido: 'Aplica a todo.'.repeat(5) }),
+    approved({ titulo: 'Paz y salvo', tiposTramite: ['t1'], contenido: 'Solo t1.'.repeat(5) }),
+    approved({ titulo: 'Compartido', tiposTramite: ['t1', 't2'], contenido: 't1 y t2.'.repeat(5) }),
+  ])
+  assert.deepEqual(Object.keys(manual.sections).sort(), ['general', 't1', 't2'])
+  assert.ok(manual.sections.general[0].includes('General'))
+  assert.ok(!manual.sections.general[0].includes('Paz y salvo'))
+  assert.ok(
+    manual.sections.t1[0].includes('Paz y salvo') && manual.sections.t1[0].includes('Compartido'),
+  )
+  assert.ok(!manual.sections.t2[0].includes('Paz y salvo'))
+  // Lo que recibe el análisis más grande: lo general más la sección de tipo más grande.
+  assert.equal(manual.maxTokens, manual.tokens.general + manual.tokens.t1)
+  assert.deepEqual(compileManualSections([]), { sections: {}, tokens: {}, maxTokens: 0 })
+})
+
+test('las partes del manual se guardan como sección-número', () => {
+  assert.deepEqual(manualPartIds({ general: 2, t1: 1 }), ['general-0', 'general-1', 't1-0'])
+  assert.deepEqual(manualPartIds({}), [])
 })

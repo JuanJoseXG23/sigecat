@@ -39,10 +39,13 @@ export function useAssistantConfig() {
   return useQuery({ queryKey: ['assistant-config'], queryFn: getAssistantConfig })
 }
 
-export function useAssistantStorage(partesManual: number | undefined, enabled: boolean) {
+export function useAssistantStorage(
+  partesManual: Record<string, number> | undefined,
+  enabled: boolean,
+) {
   return useQuery({
     queryKey: ['assistant-config', 'storage', partesManual],
-    queryFn: () => estimateAssistantStorageBytes({ partesManual: partesManual ?? 0 }),
+    queryFn: () => estimateAssistantStorageBytes({ partesManual: partesManual ?? {} }),
     enabled: enabled && partesManual !== undefined,
   })
 }

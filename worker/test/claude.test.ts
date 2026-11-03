@@ -30,7 +30,7 @@ test('una petición demasiado extensa no invita a reintentar', async () => {
   )
 })
 
-test('la transcripción se limita al cuerpo de la petición', () => {
+test('de la petición se guardan solo los apartes clave', () => {
   assert.match(ANALYSIS_REQUEST, /anexos/)
-  assert.match(ANALYSIS_REQUEST, /3\.000 palabras/)
+  assert.match(ANALYSIS_REQUEST, /400 palabras/)
 })

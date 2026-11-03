@@ -1,11 +1,13 @@
+// Rutas relativas: el Worker (worker/) también importa este archivo y su empaquetador no
+// resuelve el alias @/.
 import { isInstitutionalDocumentUrl } from './document-links'
 import {
   CONTRIBUTION_TYPES,
   type AssistantModel,
   type Contribution,
   type ContributionInput,
-} from '@/types/assistant'
-import type { UserProfile } from '@/types/user'
+} from '../types/assistant'
+import type { UserProfile } from '../types/user'
 
 /**
  * Zona de entrenamiento: los funcionarios aportan plantillas, ejemplos, criterios y
@@ -37,8 +39,14 @@ export function getContributionError(input: ContributionInput): string | null {
     return 'Usa un enlace HTTPS de OneDrive o SharePoint institucional.'
   if (input.tipo === 'Correccion' && (!input.expedienteId || !input.analisisId))
     return 'La corrección debe nacer de un análisis del expediente.'
+  if ((input.tiposTramite?.length ?? 0) > MAX_PROCEDURE_TYPES)
+    return `Elige hasta ${MAX_PROCEDURE_TYPES} tipos de trámite, o ninguno si aplica a todos.`
   return null
 }
+
+/** Las reglas (`isValidContribution`) repiten este límite. */
+export const MAX_PROCEDURE_TYPES = 30
+export const GENERAL_SECTION = 'general'
 
 type Actor = Pick<UserProfile, 'uid' | 'rol'> | null
 
@@ -124,6 +132,38 @@ export function compileManual(approved: Contribution[]): { parts: string[]; toke
   return { parts, tokens: estimateTokens(parts.join('')) }
 }
 
+/**
+ * El manual por secciones: `general` (aportes sin tipo de trámite) y una por cada tipo de
+ * trámite. Cada análisis recibe solo lo general más la sección del tipo de su expediente, así
+ * que subir muchas respuestas de un trámite no encarece los análisis de los demás.
+ */
+export function compileManualSections(approved: Contribution[]): {
+  sections: Record<string, string[]>
+  tokens: Record<string, number>
+  maxTokens: number
+} {
+  const groups = new Map<string, Contribution[]>()
+  for (const item of approved) {
+    const keys = item.tiposTramite?.length ? item.tiposTramite : [GENERAL_SECTION]
+    for (const key of keys) groups.set(key, [...(groups.get(key) ?? []), item])
+  }
+  const sections: Record<string, string[]> = {}
+  const tokens: Record<string, number> = {}
+  for (const [key, items] of groups) {
+    const compiled = compileManual(items)
+    sections[key] = compiled.parts
+    tokens[key] = compiled.tokens
+  }
+  const general = tokens[GENERAL_SECTION] ?? 0
+  const largestType = Math.max(
+    0,
+    ...Object.entries(tokens)
+      .filter(([key]) => key !== GENERAL_SECTION)
+      .map(([, value]) => value),
+  )
+  return { sections, tokens, maxTokens: general + largestType }
+}
+
 /** USD por millón de tokens (tabla de Anthropic, octubre de 2026). */
 const PRICES: Record<AssistantModel, { input: number; output: number }> = {
   'claude-sonnet-5-5': { input: 2, output: 10 },
@@ -143,5 +183,12 @@ export function estimateAnalysisCostUsd(manualTokens: number, model: AssistantMo
       PETITION_TOKENS * price.input +
       OUTPUT_TOKENS * price.output) /
     1_000_000
+  )
+}
+
+/** Ids de `manualIA` para unas partes por sección: `general-0`, `general-1`, `t1-0`… */
+export function manualPartIds(parts: Record<string, number>): string[] {
+  return Object.entries(parts).flatMap(([key, count]) =>
+    Array.from({ length: count }, (_, index) => `${key}-${index}`),
   )
 }

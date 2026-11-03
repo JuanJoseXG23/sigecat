@@ -4,6 +4,7 @@ import {
   canRateAnalysis,
   canUseAssistant,
   compareSuggestedTerm,
+  DEFAULT_ASSISTANT_CONFIG,
   describeAnalysis,
   describeQuestion,
   getQuestionError,
@@ -65,4 +66,10 @@ test('describe el análisis y la pregunta para el historial', () => {
   assert.equal(long.length, 201)
   assert.ok(long.endsWith('…'))
   assert.equal(describeQuestion('  ¿Qué norma aplica?  '), '¿Qué norma aplica?')
+})
+
+test('por defecto el asistente usa Sonnet con esfuerzo bajo, para gastar menos', () => {
+  assert.equal(DEFAULT_ASSISTANT_CONFIG.modelo, 'claude-sonnet-5-5')
+  assert.equal(DEFAULT_ASSISTANT_CONFIG.esfuerzo, 'low')
+  assert.deepEqual(DEFAULT_ASSISTANT_CONFIG.partesManual, {})
 })

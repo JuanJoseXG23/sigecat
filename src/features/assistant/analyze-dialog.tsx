@@ -67,7 +67,7 @@ export function AnalyzeDialog({ expedient, onClose, onAnalyzed }: AnalyzeDialogP
             label="PDF de la petición"
             required
             error={fileError ?? undefined}
-            hint="Es el mismo PDF que subiste a OneDrive. Máximo 32 MB y 100 páginas; sirve también escaneado."
+            hint="Adjunta solo el escrito de la petición, sin anexos: cada página cuenta en el costo. Máximo 32 MB y 100 páginas; sirve también escaneado."
           >
             <label className="flex cursor-pointer items-center gap-3 rounded-xl border border-dashed border-input bg-muted/40 px-4 py-5 text-sm hover:border-primary/60 hover:bg-primary/5">
               <FileUp size={20} className="shrink-0 text-primary" aria-hidden="true" />

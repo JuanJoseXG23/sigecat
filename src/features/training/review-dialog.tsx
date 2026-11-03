@@ -34,6 +34,7 @@ export function ReviewDialog({
     enlaceOneDrive: contribution.enlaceOneDrive,
     expedienteId: contribution.expedienteId,
     analisisId: contribution.analisisId,
+    tiposTramite: contribution.tiposTramite,
   })
   const [comment, setComment] = useState('')
   const invalid = getContributionError(edited)

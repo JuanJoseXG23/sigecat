@@ -45,15 +45,19 @@ export function TrainingPage() {
   const requested = params.get('tab') ?? (params.get('tipo') ? 'aportar' : undefined)
   const tab: Tab = tabs.some((entry) => entry.id === requested) ? (requested as Tab) : 'aportar'
 
-  // Una Corrección llega desde la pestaña del asistente del expediente.
+  // Una Corrección o un Ejemplo llegan desde la pestaña del asistente del expediente.
+  const procedureType = params.get('tipoTramite')
   const correction: Partial<ContributionInput> | undefined =
     params.get('tipo') === 'Correccion' && params.get('expedienteId') && params.get('analisisId')
       ? {
           tipo: 'Correccion',
           expedienteId: params.get('expedienteId')!,
           analisisId: params.get('analisisId')!,
+          ...(procedureType ? { tiposTramite: [procedureType] } : {}),
         }
-      : undefined
+      : params.get('tipo') === 'Ejemplo'
+        ? { tipo: 'Ejemplo', ...(procedureType ? { tiposTramite: [procedureType] } : {}) }
+        : undefined
 
   const mine = useMyContributions(profile?.uid)
   const approved = useApprovedContributions()

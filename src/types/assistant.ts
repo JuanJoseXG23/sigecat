@@ -66,7 +66,9 @@ export interface AssistantConfig {
   limitePreguntasDiario: number
   instruccionesBase: string
   versionManual: number
-  partesManual: number
+  /** Partes de `manualIA` por sección: `general` y el id de cada tipo de trámite. */
+  partesManual: Record<string, number>
+  /** Lo que recibe el análisis más grande: lo general más la sección de tipo más grande. */
   tokensManual: number
   fechaActualizacion: Timestamp | null
 }
@@ -89,6 +91,8 @@ export interface Contribution {
   /** Solo en las correcciones: el análisis que estaba mal. */
   expedienteId?: string
   analisisId?: string
+  /** Tipos de trámite a los que aplica; sin ninguno, aplica a todos. */
+  tiposTramite?: string[]
   estado: ContributionStatus
   autor: { uid: string; nombreCompleto: string }
   fecha: Timestamp | null
@@ -97,5 +101,12 @@ export interface Contribution {
 
 export type ContributionInput = Pick<
   Contribution,
-  'tipo' | 'titulo' | 'cuandoSeUsa' | 'contenido' | 'enlaceOneDrive' | 'expedienteId' | 'analisisId'
+  | 'tipo'
+  | 'titulo'
+  | 'cuandoSeUsa'
+  | 'contenido'
+  | 'enlaceOneDrive'
+  | 'expedienteId'
+  | 'analisisId'
+  | 'tiposTramite'
 >
