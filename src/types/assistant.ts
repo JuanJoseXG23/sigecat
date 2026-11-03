@@ -70,3 +70,32 @@ export interface AssistantConfig {
   tokensManual: number
   fechaActualizacion: Timestamp | null
 }
+
+export const CONTRIBUTION_TYPES = ['Plantilla', 'Ejemplo', 'Criterio', 'Correccion'] as const
+export type ContributionType = (typeof CONTRIBUTION_TYPES)[number]
+
+export const CONTRIBUTION_STATUSES = ['Pendiente', 'Aprobado', 'Devuelto', 'Desactivado'] as const
+export type ContributionStatus = (typeof CONTRIBUTION_STATUSES)[number]
+
+/** `aportesIA/{id}`: lo que un funcionario le enseña al asistente; nunca se borra. */
+export interface Contribution {
+  id: string
+  tipo: ContributionType
+  titulo: string
+  cuandoSeUsa: string
+  contenido: string
+  /** Archivo original en OneDrive; en Firestore solo queda el texto. */
+  enlaceOneDrive?: string
+  /** Solo en las correcciones: el análisis que estaba mal. */
+  expedienteId?: string
+  analisisId?: string
+  estado: ContributionStatus
+  autor: { uid: string; nombreCompleto: string }
+  fecha: Timestamp | null
+  revision?: { uid: string; nombreCompleto: string; fecha: Timestamp | null; comentario?: string }
+}
+
+export type ContributionInput = Pick<
+  Contribution,
+  'tipo' | 'titulo' | 'cuandoSeUsa' | 'contenido' | 'enlaceOneDrive' | 'expedienteId' | 'analisisId'
+>
