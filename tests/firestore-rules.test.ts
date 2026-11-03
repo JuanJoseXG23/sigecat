@@ -9,7 +9,9 @@ import {
 import {
   arrayUnion,
   collection,
+  collectionGroup,
   deleteDoc,
+  getCountFromServer,
   doc,
   getDoc,
   getDocs,
@@ -772,4 +774,12 @@ test('el manual lo escribe solo el Administrador', async () => {
   await assertSucceeds(getDoc(doc(as('ana'), 'manualIA/parte-0')))
   await assertFails(getDoc(doc(as('viewer'), 'manualIA/parte-0')))
   await assertFails(deleteDoc(doc(as('admin'), 'manualIA/parte-0')))
+})
+
+test('solo el Administrador cuenta los análisis de todos los expedientes', async () => {
+  await seedAnalysis()
+  const count = (user: UserKey) => getCountFromServer(collectionGroup(as(user), 'analisisIA'))
+  await assertSucceeds(count('admin'))
+  await assertFails(count('coordinator'))
+  await assertFails(count('ana'))
 })

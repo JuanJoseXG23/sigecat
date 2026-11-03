@@ -454,6 +454,12 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    // The Administrator counts every analysis to estimate the assistant's storage; they can
+    // already read every expedient.
+    match /{path=**}/analisisIA/{analysisId} {
+      allow list: if isAdministrator();
+    }
+
     // The assistant's manual: approved contributions compiled by the Administrator.
     match /manualIA/{partId} {
       allow get, list: if isOperationalUser();
