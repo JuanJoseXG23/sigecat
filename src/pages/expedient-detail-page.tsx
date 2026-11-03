@@ -40,6 +40,7 @@ import { InquiryDialog } from '@/features/expedients/components/inquiry-dialog'
 import { LateRegistrationDialog } from '@/features/expedients/components/late-registration-dialog'
 import { TransferDialog } from '@/features/expedients/components/transfer-dialog'
 import { WorkflowStepper } from '@/features/expedients/components/workflow-stepper'
+import { AssistantPanel } from '@/features/assistant/assistant-panel'
 import { useAuth } from '@/hooks/use-auth'
 import { useExpedientDetail, useExpedientHistory } from '@/hooks/use-expedient-detail'
 import { getDependencyName, getExpedientDependency } from '@/lib/dependencies'
@@ -57,6 +58,7 @@ const tabs = [
   { id: 'resumen', label: 'Resumen' },
   { id: 'documentos', label: 'Documentos' },
   { id: 'historial', label: 'Historial' },
+  { id: 'asistente', label: 'Asistente IA' },
 ] as const
 type Tab = (typeof tabs)[number]['id']
 
@@ -154,6 +156,7 @@ export function ExpedientDetailPage() {
     resumen: undefined,
     documentos: item.documentosWorkflow?.length ?? 0,
     historial: history.length,
+    asistente: undefined,
   }
 
   const goBack = () => (window.history.length > 1 ? navigate(-1) : navigate('/'))
@@ -421,6 +424,16 @@ export function ExpedientDetailPage() {
             entries={history}
             filingNumber={item.numeroRadicado}
             onAddNote={canNote ? () => setDialog('note') : undefined}
+          />
+        )}
+        {tab === 'asistente' && (
+          <AssistantPanel
+            expedient={item}
+            onTeach={(analysisId) =>
+              navigate(
+                `/entrenamiento?${new URLSearchParams({ tipo: 'Correccion', expedienteId: item.id, analisisId: analysisId })}`,
+              )
+            }
           />
         )}
       </div>
