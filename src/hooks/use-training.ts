@@ -59,9 +59,10 @@ function useInvalidateTraining() {
 export function useSaveContribution(author?: Person) {
   const invalidate = useInvalidateTraining()
   return useMutation({
-    mutationFn: ({ id, input }: { id?: string; input: ContributionInput }) => {
+    mutationFn: async ({ id, input }: { id?: string; input: ContributionInput }) => {
       if (!author) throw new Error('La sesión expiró. Vuelve a iniciar sesión.')
-      return id ? updateOwnContribution(id, input) : createContribution(input, author)
+      if (id) await updateOwnContribution(id, input)
+      else await createContribution(input, author)
     },
     onSuccess: invalidate,
   })
