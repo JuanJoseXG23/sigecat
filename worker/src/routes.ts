@@ -137,16 +137,16 @@ async function jsonBody(request: Request): Promise<Record<string, unknown>> {
   }
 }
 
-/** Sube el PDF, ejecuta `use` y borra el archivo de Anthropic pase lo que pase. */
+/** Sube el PDF, ejecuta `work` y borra el archivo de Anthropic pase lo que pase. */
 async function withUploadedPdf<T>(
   ai: AssistantAI,
   body: ReadableStream<Uint8Array>,
   name: string,
-  use: (fileId: string) => Promise<T>,
+  work: (fileId: string) => Promise<T>,
 ): Promise<T> {
   const fileId = await ai.uploadPdf(body, name)
   try {
-    return await use(fileId)
+    return await work(fileId)
   } finally {
     await ai.deleteFile(fileId).catch((error) => console.error('No se borró', fileId, error))
   }
