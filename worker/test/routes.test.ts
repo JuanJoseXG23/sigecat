@@ -1,0 +1,203 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { HttpError } from '../src/errors'
+import type { CommitWrite } from '../src/firestore'
+import type { CounterStore } from '../src/limits'
+import { createRoutes, type AssistantAI, type Deps } from '../src/routes'
+import type { Env } from '../src/index'
+
+const NOW = new Date('2026-11-03T15:00:00Z')
+const analysisOutput = {
+  resumen: 'Pide el paz y salvo predial.',
+  tipoPeticion: 'Solicitud de documentos',
+  pretensiones: ['Expedir paz y salvo'],
+  terminoSugerido: { dias: 10, fundamento: 'Ley 1755 de 2015' },
+  faltantes: [],
+  alertas: [],
+  borrador: 'Señor [NOMBRE]…',
+  textoPeticion: 'Solicito el paz y salvo…',
+}
+
+/** Escenario: Ana gestiona e1; Luis lo tuvo antes. */
+function setup(overrides: { profile?: Record<string, unknown>; ai?: Partial<AssistantAI> } = {}) {
+  const docs = new Map<string, Record<string, unknown>>([
+    [
+      'usuarios/ana',
+      { activo: true, rol: 'Funcionario', nombreCompleto: 'Ana', ...overrides.profile },
+    ],
+    ['usuarios/luis', { activo: true, rol: 'Funcionario', nombreCompleto: 'Luis' }],
+    [
+      'expedientes/e1',
+      {
+        activo: true,
+        creadoPor: 'ana',
+        funcionarioAsignado: { uid: 'ana', nombreCompleto: 'Ana' },
+        participantes: ['luis', 'ana'],
+        numeroRadicado: '20261000001',
+        tipoTramite: 'Paz y salvo',
+        diasTermino: 10,
+      },
+    ],
+    ['expedientes/e1/analisisIA/a1', { ...analysisOutput, modelo: 'claude-sonnet-5-5' }],
+  ])
+  const commits: CommitWrite[][] = []
+  const counters = new Map<string, string>()
+  const limits: CounterStore = {
+    get: async (key) => counters.get(key) ?? null,
+    put: async (key, value) => void counters.set(key, value),
+  }
+  const calls = { upload: 0, analyze: 0, deleted: [] as string[] }
+  const ai: AssistantAI = {
+    uploadPdf: async () => {
+      calls.upload++
+      return 'file-1'
+    },
+    deleteFile: async (id) => void calls.deleted.push(id),
+    analyze: async () => {
+      calls.analyze++
+      return { analysis: analysisOutput, usage: { entrada: 1, salida: 1, cache: 0 } }
+    },
+    answer: async () => ({
+      text: 'La Ley 1755 de 2015.',
+      usage: { entrada: 1, salida: 1, cache: 0 },
+    }),
+    transcribe: async () => 'Texto',
+    anonymize: async () => 'Texto [NOMBRE]',
+    ...overrides.ai,
+  }
+  const deps: Deps = {
+    verify: async (token) => {
+      if (!token.startsWith('tok-')) throw new HttpError(401, 'Vuelve a iniciar sesión.')
+      return { uid: token.slice(4) }
+    },
+    firestore: () => ({
+      getDocument: async (path) => docs.get(path) ?? null,
+      listDocuments: async () => [],
+      commit: async (writes) => void commits.push(writes),
+    }),
+    ai: () => ai,
+    limits: () => limits,
+    now: () => NOW,
+    newId: () => 'nuevo',
+  }
+  const routes = createRoutes(deps)
+  const env = { FIREBASE_PROJECT_ID: 'p' } as Env
+  return { routes, env, commits, counters, calls }
+}
+
+const PDF = new TextEncoder().encode('%PDF-1.7 contenido')
+
+function analyzeRequest(token: string | null, body: Uint8Array = PDF, type = 'application/pdf') {
+  return new Request('https://w.dev/analizar?expedienteId=e1&nombre=peticion.pdf', {
+    method: 'POST',
+    headers: {
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      'Content-Type': type,
+      'Content-Length': String(body.length),
+    },
+    body,
+  })
+}
+
+async function status(promise: Promise<Response>): Promise<number> {
+  try {
+    return (await promise).status
+  } catch (error) {
+    if (error instanceof HttpError) return error.status
+    throw error
+  }
+}
+
+test('sin sesión no se llama a Claude', async () => {
+  const { routes, env, calls } = setup()
+  assert.equal(await status(routes['/analizar'](analyzeRequest(null), env)), 401)
+  assert.equal(await status(routes['/analizar'](analyzeRequest('malo'), env)), 401)
+  assert.equal(calls.upload, 0)
+})
+
+test('una cuenta desactivada no analiza', async () => {
+  const { routes, env, calls } = setup({ profile: { activo: false } })
+  assert.equal(await status(routes['/analizar'](analyzeRequest('tok-ana'), env)), 401)
+  assert.equal(calls.upload, 0)
+})
+
+test('un archivo que no es PDF se rechaza sin gastar cupo', async () => {
+  const { routes, env, calls, counters } = setup()
+  const text = new TextEncoder().encode('hola, no soy un PDF')
+  assert.equal(await status(routes['/analizar'](analyzeRequest('tok-ana', text), env)), 400)
+  assert.equal(
+    await status(routes['/analizar'](analyzeRequest('tok-ana', PDF, 'text/plain'), env)),
+    400,
+  )
+  assert.equal(calls.upload, 0)
+  assert.equal(counters.size, 0)
+})
+
+test('quien ya no gestiona el expediente no analiza', async () => {
+  const { routes, env, calls } = setup()
+  assert.equal(await status(routes['/analizar'](analyzeRequest('tok-luis'), env)), 403)
+  assert.equal(calls.upload, 0)
+})
+
+test('con el cupo agotado se responde 429', async () => {
+  const { routes, env, counters, calls } = setup()
+  counters.set('analisis:ana:2026-11-03', '20')
+  assert.equal(await status(routes['/analizar'](analyzeRequest('tok-ana'), env)), 429)
+  assert.equal(calls.upload, 0)
+})
+
+test('si el modelo no entrega un análisis válido no se guarda ni se cobra el cupo', async () => {
+  const { routes, env, commits, counters, calls } = setup({
+    ai: {
+      analyze: async () => {
+        throw new HttpError(502, 'No se pudo analizar; intenta de nuevo.')
+      },
+    },
+  })
+  assert.equal(await status(routes['/analizar'](analyzeRequest('tok-ana'), env)), 502)
+  assert.equal(commits.length, 0)
+  assert.equal(counters.size, 0)
+  assert.deepEqual(calls.deleted, ['file-1'])
+})
+
+test('el análisis queda guardado con su historial y el archivo se borra', async () => {
+  const { routes, env, commits, counters, calls } = setup()
+  const response = await routes['/analizar'](analyzeRequest('tok-ana'), env)
+  assert.equal(response.status, 200)
+  assert.deepEqual(await response.json(), { analisisId: 'nuevo' })
+  assert.equal(commits.length, 1)
+  const [analysis, history] = commits[0]
+  assert.equal(analysis.create.path, 'expedientes/e1/analisisIA/nuevo')
+  assert.equal(analysis.create.data.documentoNombre, 'peticion.pdf')
+  assert.deepEqual(analysis.create.data.solicitadoPor, { uid: 'ana', nombreCompleto: 'Ana' })
+  assert.deepEqual(analysis.create.serverTimestampFields, ['fecha'])
+  assert.match(history.create.path, /^expedientes\/e1\/historial\//)
+  assert.equal(history.create.data.accion, 'Análisis IA')
+  assert.equal(history.create.data.usuario, 'ana')
+  assert.equal(counters.get('analisis:ana:2026-11-03'), '1')
+  assert.deepEqual(calls.deleted, ['file-1'])
+})
+
+const askRequest = (token: string, pregunta: string) =>
+  new Request('https://w.dev/preguntar', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ expedienteId: 'e1', analisisId: 'a1', pregunta }),
+  })
+
+test('una pregunta demasiado corta se rechaza', async () => {
+  const { routes, env } = setup()
+  assert.equal(await status(routes['/preguntar'](askRequest('tok-ana', 'ok'), env)), 400)
+})
+
+test('la pregunta y la respuesta quedan juntas con su historial', async () => {
+  const { routes, env, commits, counters } = setup()
+  const response = await routes['/preguntar'](askRequest('tok-ana', '¿Qué norma aplica?'), env)
+  assert.equal(response.status, 200)
+  const [question, answer, history] = commits[0]
+  assert.equal(question.create.data.autor, 'Funcionario')
+  assert.equal(answer.create.data.autor, 'Asistente')
+  assert.equal(answer.create.data.uid, 'ana')
+  assert.equal(history.create.data.accion, 'Pregunta al asistente IA')
+  assert.equal(counters.get('pregunta:ana:2026-11-03'), '1')
+})

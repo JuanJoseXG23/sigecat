@@ -1,4 +1,8 @@
+import { createAnthropicAI } from './ai'
+import { verifyFirebaseToken } from './auth'
 import { HttpError } from './errors'
+import { FirestoreClient } from './firestore'
+import { createRoutes } from './routes'
 
 export interface Env {
   ANTHROPIC_API_KEY: string
@@ -48,6 +52,15 @@ export async function handle(
   }
 }
 
+const routes = createRoutes({
+  verify: (token, projectId) => verifyFirebaseToken(token, projectId),
+  firestore: (projectId, idToken) => new FirestoreClient(projectId, idToken),
+  ai: (env) => createAnthropicAI(env.ANTHROPIC_API_KEY),
+  limits: (env) => env.LIMITS,
+  now: () => new Date(),
+  newId: () => crypto.randomUUID().replaceAll('-', '').slice(0, 20),
+})
+
 export default {
-  fetch: (request: Request, env: Env) => handle(request, env, {}),
+  fetch: (request: Request, env: Env) => handle(request, env, routes),
 } satisfies ExportedHandler<Env>
