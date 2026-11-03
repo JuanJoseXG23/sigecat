@@ -14,6 +14,7 @@
     "format:check": "prettier --check .",
     "seed": "tsx scripts/seed-users.ts",
     "user:create": "tsx scripts/create-user.ts",
+    "user:password-link": "tsx scripts/password-link.ts",
     "users:sync-directory": "tsx scripts/sync-user-directory.ts",
     "training:import": "tsx scripts/import-training.ts"
   },
