@@ -1,12 +1,15 @@
 # Arquitectura
 
 SIGECAT es una aplicación de una sola página (SPA) sin servidor propio: el navegador habla
-directamente con Firebase, y la seguridad la aplican las reglas de Firestore.
+directamente con Firebase, y la seguridad la aplican las reglas de Firestore. La única pieza de
+servidor es el Worker del asistente IA, que guarda la clave de Anthropic y lee y escribe Firestore
+con el token de quien lo usa, así que las mismas reglas lo limitan.
 
 ```
 Navegador (React)  ──►  Firebase Auth + Firestore  ◄──  Google Apps Script (correos)
-        ▲                       ▲
-GitHub Pages            firestore.rules
+        ▲     │                 ▲      ▲
+GitHub Pages  │         firestore.rules │ (REST, con el token del usuario)
+              └──►  Worker de Cloudflare (worker/)  ──►  API de Anthropic (asistente IA)
 ```
 
 ## Stack
@@ -22,6 +25,7 @@ GitHub Pages            firestore.rules
 | Correos       | Google Apps Script con una cuenta de Google                |
 | Documentos    | Enlaces a OneDrive/SharePoint (no se usa Firebase Storage) |
 | Publicación   | GitHub Pages mediante GitHub Actions                       |
+| Asistente IA  | Cloudflare Workers (plan gratuito) + API de Anthropic      |
 
 ## Carpetas
 
@@ -41,6 +45,7 @@ src/
   types/        Modelos de datos
 scripts/        Tareas administrativas con firebase-admin (crear usuarios, seed)
 google-apps-script/  Proceso de correos que se pega en script.google.com
+worker/       Servidor del asistente IA (paquete aparte, se publica con wrangler; ver worker/README.md)
 ```
 
 ## Convenciones

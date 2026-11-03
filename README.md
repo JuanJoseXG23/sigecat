@@ -120,6 +120,13 @@ de cada cambio:
 firebase deploy --only firestore:rules,firestore:indexes --project sigecat-7c6ec
 ```
 
+## Asistente IA
+
+El asistente de los expedientes y la Zona de entrenamiento usan un Worker de Cloudflare
+(`worker/`) que guarda la clave de Anthropic. Se publica aparte del sitio; los pasos, la carga de la
+clave y la medición de CPU están en [worker/README.md](worker/README.md). Orden al publicar un
+cambio que toque ambos: Worker, reglas de Firestore y luego el sitio.
+
 ## Alertas de vencimiento por correo
 
 Las alertas no usan Cloud Functions ni proveedores de pago. El archivo

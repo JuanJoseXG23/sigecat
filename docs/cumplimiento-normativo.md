@@ -7,17 +7,18 @@ prácticas, y señala lo que debe confirmar la Oficina Jurídica de la Alcaldía
 
 ## Resumen
 
-| Tema                                | Obligación                                                                                                  | Estado en SIGECAT                                                                        | Qué falta                                                                                                  | Quién                  |
-| ----------------------------------- | ----------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- | ---------------------- |
-| Autorización de los ciudadanos      | No se requiere: la entidad pública trata los datos en ejercicio de sus funciones (Ley 1581, art. 10 lit. a) | Cumple                                                                                   | Informar el uso en el aviso de privacidad de la Alcaldía                                                   | Jurídica               |
-| Acceso restringido y seguridad      | Principios de la Ley 1581, art. 4                                                                           | Cumple: reglas por rol y área probadas, historial inmutable, copias diarias              | Verificación en dos pasos (no disponible hoy)                                                              | —                      |
-| Registro Nacional de Bases de Datos | Obligatorio para personas jurídicas públicas (Decreto 090 de 2018)                                          | **Pendiente**                                                                            | Inscribir la base de SIGECAT, o incluirla en el registro de la Alcaldía                                    | Oficial de datos       |
-| Reporte de incidentes               | Reportar a la SIC dentro de 15 días hábiles                                                                 | Cumple: paso 4 de la guía de emergencia                                                  | —                                                                                                          | —                      |
-| Alojamiento fuera de Colombia       | Solo en países con nivel adecuado, con contrato de transmisión con el encargado                             | Brasil y EE. UU. son adecuados; **el contrato con Google lo aceptó una cuenta personal** | Pasar el proyecto a una cuenta institucional y aceptar allí los términos de tratamiento de datos de Google | Responsable de SIGECAT |
-| Derecho de petición                 | Términos, ampliación hasta el doble, traslado en 5 días (Ley 1755 de 2015)                                  | Cumple: implementado y probado                                                           | —                                                                                                          | —                      |
-| Transparencia                       | Registro de Activos de Información e Índice de Información Clasificada (Ley 1712, arts. 13 y 20)            | **Pendiente**                                                                            | Incluir SIGECAT y sus datos personales en ambos instrumentos                                               | Planeación / TIC       |
-| Gestión documental                  | Ley 594 de 2000, Decreto 1080 de 2015, Acuerdo AGN 001 de 2024                                              | SIGECAT es herramienta de seguimiento; el archivo está en físico y OneDrive              | Dejar constancia formal con Archivo de que SIGECAT no es el archivo oficial                                | Archivo                |
-| Seguridad digital                   | Política de Gobierno Digital (Decreto 767 de 2022) y MSPI (Resolución 500 de 2021)                          | Aporta controles de acceso, auditoría y copias                                           | Incluir SIGECAT en el inventario de activos y la matriz de riesgos del MSPI                                | TIC                    |
+| Tema                                | Obligación                                                                                                  | Estado en SIGECAT                                                                           | Qué falta                                                                                                  | Quién                  |
+| ----------------------------------- | ----------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- | ---------------------- |
+| Autorización de los ciudadanos      | No se requiere: la entidad pública trata los datos en ejercicio de sus funciones (Ley 1581, art. 10 lit. a) | Cumple                                                                                      | Informar el uso en el aviso de privacidad de la Alcaldía                                                   | Jurídica               |
+| Acceso restringido y seguridad      | Principios de la Ley 1581, art. 4                                                                           | Cumple: reglas por rol y área probadas, historial inmutable, copias diarias                 | Verificación en dos pasos (no disponible hoy)                                                              | —                      |
+| Registro Nacional de Bases de Datos | Obligatorio para personas jurídicas públicas (Decreto 090 de 2018)                                          | **Pendiente**                                                                               | Inscribir la base de SIGECAT, o incluirla en el registro de la Alcaldía                                    | Oficial de datos       |
+| Reporte de incidentes               | Reportar a la SIC dentro de 15 días hábiles                                                                 | Cumple: paso 4 de la guía de emergencia                                                     | —                                                                                                          | —                      |
+| Alojamiento fuera de Colombia       | Solo en países con nivel adecuado, con contrato de transmisión con el encargado                             | Brasil y EE. UU. son adecuados; **el contrato con Google lo aceptó una cuenta personal**    | Pasar el proyecto a una cuenta institucional y aceptar allí los términos de tratamiento de datos de Google | Responsable de SIGECAT |
+| Derecho de petición                 | Términos, ampliación hasta el doble, traslado en 5 días (Ley 1755 de 2015)                                  | Cumple: implementado y probado                                                              | —                                                                                                          | —                      |
+| Transparencia                       | Registro de Activos de Información e Índice de Información Clasificada (Ley 1712, arts. 13 y 20)            | **Pendiente**                                                                               | Incluir SIGECAT y sus datos personales en ambos instrumentos                                               | Planeación / TIC       |
+| Gestión documental                  | Ley 594 de 2000, Decreto 1080 de 2015, Acuerdo AGN 001 de 2024                                              | SIGECAT es herramienta de seguimiento; el archivo está en físico y OneDrive                 | Dejar constancia formal con Archivo de que SIGECAT no es el archivo oficial                                | Archivo                |
+| Seguridad digital                   | Política de Gobierno Digital (Decreto 767 de 2022) y MSPI (Resolución 500 de 2021)                          | Aporta controles de acceso, auditoría y copias                                              | Incluir SIGECAT en el inventario de activos y la matriz de riesgos del MSPI                                | TIC                    |
+| Asistente IA (Anthropic)            | Encargado en EE. UU. con contrato de transmisión; informar el uso de IA                                     | El PDF se borra al terminar; la API no entrena con los datos; aviso fijo en cada sugerencia | Aceptar los términos de Anthropic con una cuenta institucional y mencionarlo en el aviso de privacidad     | Responsable de SIGECAT |
 
 ## 1. Protección de datos personales (Ley 1581 de 2012 y Decreto 1074 de 2015)
 
@@ -109,6 +110,30 @@ reglas. Pendientes desde el MSPI:
 - Activar la protección contra eliminación de la base de Firestore.
 - Continuidad: que el proyecto no dependa de una sola cuenta personal.
 
+## 6. Asistente IA (Anthropic)
+
+El asistente de los expedientes envía a la API de Anthropic (Estados Unidos) el PDF de la petición,
+algunos datos del expediente (radicado, tipo de trámite, término, dependencia, asunto y fecha; **no**
+los datos de los solicitantes, que de todos modos vienen dentro del PDF) y el manual aprobado en la
+Zona de entrenamiento. Anthropic actúa como **encargado** del tratamiento.
+
+- _Qué se guarda y dónde:_ el PDF pasa por la Files API de Anthropic y se borra en cuanto termina el
+  análisis; en Firestore queda el análisis, la transcripción de la petición y la conversación, con
+  los mismos permisos del expediente. La clave de la API solo existe como secreto cifrado en
+  Cloudflare, nunca en el navegador.
+- _Uso de los datos:_ por defecto, Anthropic no usa los datos enviados por su API para entrenar
+  modelos y los conserva por un tiempo limitado. _Confirmar con Jurídica_ los términos comerciales y
+  el anexo de tratamiento de datos vigentes.
+- _País:_ Estados Unidos está en la lista de países adecuados de la SIC (ver sección 1).
+- _Contrato:_ igual que con Google, **la cuenta de la Consola de Anthropic es personal**. Hay que
+  aceptar los términos con una cuenta institucional (`@girardota.gov.co`) para que el contrato de
+  transmisión sea de la Alcaldía.
+- _Decisión humana:_ el asistente no responde, no radica ni cambia el expediente. Cada sugerencia
+  lleva el aviso "Sugerencia generada por IA. Revísala antes de usarla; la decisión es tuya." y
+  queda en el historial quién la pidió.
+- _Ejemplos y plantillas:_ los aportes se revisan antes de que el asistente los use, y los ejemplos
+  exigen confirmar que no quedan datos personales.
+
 ## Acciones, por prioridad
 
 1. **Propiedad institucional** del proyecto de Firebase y aceptación de los términos de tratamiento
@@ -120,6 +145,9 @@ reglas. Pendientes desde el MSPI:
 5. **Registro de Activos e Índice de Información Clasificada** (Ley 1712). Planeación / TIC.
 6. **Constancia con Archivo** de que SIGECAT es herramienta de seguimiento. Archivo.
 7. **MSPI:** inventario y matriz de riesgos. TIC.
+8. **Asistente IA:** cuenta institucional en la Consola de Anthropic, términos de tratamiento de
+   datos aceptados a nombre de la Alcaldía y mención del uso de IA en el aviso de privacidad.
+   Responsable de SIGECAT y Jurídica.
 
 ## Fuentes
 

@@ -58,6 +58,16 @@ también la actualizan. Si se edita un perfil desde la consola de Firebase, se r
 Subcolección **`historial`**: `usuario`, `accion`, `detalle`, `fecha`. Solo se agregan registros;
 nunca se editan ni se borran.
 
+Subcolección **`analisisIA`**: análisis del asistente (`src/types/assistant.ts`): `resumen`,
+`tipoPeticion`, `pretensiones[]`, `terminoSugerido { dias, fundamento }`, `dependenciaSugerida?`,
+`faltantes[]`, `alertas[]`, `borrador`, `textoPeticion`, `documentoNombre`, `modelo`,
+`versionManual`, `uso { entrada, salida, cache }`, `solicitadoPor { uid, nombreCompleto }`, `fecha`,
+`calificacion? { util, comentario?, uid, fecha }`. Lo escribe el Worker con el token de quien lo
+pide (debe poder gestionar el expediente); se lee como el expediente; solo se agrega la
+calificación, una vez. Dentro, **`mensajes`**: `autor` (`Funcionario` o `Asistente`), `texto`,
+`uid` (de quien preguntó, también en la respuesta), `nombreCompleto`, `fecha`, `uso?`; solo se
+agregan.
+
 Leen: Administrador, Coordinador, Directivo y Consulta, todos; el Funcionario, solo los que
 tienen su uid en `participantes` (sus consultas deben filtrar por ese campo; el historial y los
 radicados siguen a su expediente). Escriben: usuarios operativos según
@@ -96,6 +106,25 @@ Administrador escribe.
 Tareas personales de **Mi Agenda**: `titulo`, `descripcion?`, `prioridad`, `estado`
 (`Pendientes`, `En proceso`, `Por revisar`, `Finalizadas`), `fechaLimite?`, `anexos[]` (enlaces de
 OneDrive), `expedienteId?` y `expedienteRadicado?` (expediente relacionado), `responsableId`. Cada usuario solo ve y modifica las suyas.
+
+## `aportesIA/{id}`
+
+Zona de entrenamiento del asistente: `tipo` (`Plantilla`, `Ejemplo`, `Criterio`, `Correccion`),
+`titulo`, `cuandoSeUsa`, `contenido` (solo texto; el original queda en OneDrive),
+`enlaceOneDrive?`, `expedienteId?` y `analisisId?` (las correcciones), `estado` (`Pendiente`,
+`Aprobado`, `Devuelto`, `Desactivado`), `autor { uid, nombreCompleto }`, `fecha`,
+`revision? { uid, nombreCompleto, fecha, comentario? }`. Crea cualquier usuario operativo, como
+Pendiente; su autor lo corrige mientras esté Pendiente o Devuelto; solo el Administrador aprueba,
+devuelve o desactiva. Leen su autor, el Administrador y, si está aprobado, los usuarios operativos.
+Nunca se borra.
+
+## `manualIA/{parte}` y `configuracion/asistenteIA`
+
+`manualIA/parte-0…n`: `texto` con todos los aportes aprobados, por partes de menos de 900 KB. Se
+recompila al aprobar o desactivar un aporte, en el mismo lote. `configuracion/asistenteIA`:
+`modelo`, `esfuerzo`, `limiteAnalisisDiario`, `limitePreguntasDiario`, `instruccionesBase`,
+`versionManual`, `partesManual`, `tokensManual`, `fechaActualizacion`. Escribe solo el
+Administrador; el manual lo leen los usuarios operativos.
 
 ## Colas de correo
 

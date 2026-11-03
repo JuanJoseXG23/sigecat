@@ -6,10 +6,12 @@ import {
   Eye,
   FilePlus2,
   FolderOpen,
+  GraduationCap,
   Handshake,
   History,
   Mail,
   ShieldQuestion,
+  Sparkles,
   StickyNote,
   type LucideIcon,
 } from 'lucide-react'
@@ -225,6 +227,29 @@ export function HelpPage() {
             </li>
             <li>Cuando te asignan un recordatorio, y el día del recordatorio a las 7 a. m.</li>
           </ul>
+        </Section>
+
+        <Section icon={Sparkles} title="Asistente IA">
+          <p>
+            En el expediente, pestaña <b>Asistente IA → Analizar petición</b>: elige el mismo PDF
+            que subiste a OneDrive y espera, sin cerrar la ventana, a que termine. Te sugiere
+            resumen, término, faltantes y un borrador que puedes <b>copiar</b>.
+          </p>
+          <p>
+            Es una sugerencia: revísala siempre. Debajo puedes hacerle preguntas y calificarla. Todo
+            queda guardado en el expediente y en su historial.
+          </p>
+        </Section>
+
+        <Section icon={GraduationCap} title="Entrenar al asistente">
+          <p>
+            En <b>Entrenamiento IA</b> le enseñas cómo responde la Alcaldía: plantillas (desde Word,
+            PDF o pegando el texto), ejemplos sin datos personales, criterios y correcciones.
+          </p>
+          <p>
+            Lo revisa el Administrador; cuando lo aprueba, el asistente lo usa en todos los
+            análisis. En <b>Mis aportes</b> ves si quedó aprobado o qué debes corregir.
+          </p>
         </Section>
 
         <Section icon={ShieldQuestion} title="Si algo no funciona">
