@@ -65,6 +65,9 @@ const DocumentsLibraryPage = lazy(() =>
     default: module.DocumentsLibraryPage,
   })),
 )
+const TrainingPage = lazy(() =>
+  import('@/pages/training-page').then((module) => ({ default: module.TrainingPage })),
+)
 
 const navigationByPath = Object.fromEntries(appNavigation.map((item) => [item.path, item]))
 
@@ -100,6 +103,7 @@ export const router = createHashRouter([
               { path: 'direccion', element: withRole('/direccion', <ManagementPanelPage />) },
               { path: 'dashboard', element: withRole('/dashboard', <DashboardPage />) },
               { path: 'agenda', element: withRole('/agenda', <AgendaPage />) },
+              { path: 'entrenamiento', element: withRole('/entrenamiento', <TrainingPage />) },
               { path: 'calendario', element: withRole('/calendario', <CalendarPage />) },
               { path: 'expedientes', element: withRole('/expedientes', <ExpedientsPage />) },
               {
