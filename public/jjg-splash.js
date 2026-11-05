@@ -1,5 +1,5 @@
 /*!
- * JJG Systems · Intro animada v3.1
+ * JJG Systems · Intro animada v3.2
  * ------------------------------------------------------------
  * USO (una sola línea, idealmente dentro del <head>):
  *
@@ -9,6 +9,7 @@
  *   data-app="SIGECAT"     Nombre de la app. Vacío = solo "JJG Systems".
  *   data-color="#2f8cff"   Color de acento de esa app (cualquier color CSS).
  *   data-sound="true"      Sonido de entrada (por defecto apagado).
+ *   data-speed="1"         Velocidad: 0.8 = más lenta, 1.25 = más rápida.
  *   data-every="12"        Horas antes de volver a mostrarla (compartido entre
  *                          pestañas). "0" = una vez por pestaña.
  *   data-once="false"      Mostrarla siempre, en cada carga.
@@ -19,7 +20,7 @@
  *                          tarde), la intro no se muestra.
  *
  * API:
- *   JJGSplash.play({ app, color, sound, onDone })  -> reproduce la intro
+ *   JJGSplash.play({ app, color, sound, speed, onDone })  -> reproduce la intro
  *   JJGSplash.skip()                                -> la cierra
  *   document.addEventListener('jjgsplash:done', ...) -> cuando termina
  *
@@ -39,10 +40,12 @@
   var FONT_I = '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';
 
   var hours = parseFloat(ds.every);
+  var speed = parseFloat(ds.speed);
   var DEFAULTS = {
     app: ds.app || '',
     color: ds.color || '#2f8cff',
     sound: ds.sound === 'true',
+    speed: isFinite(speed) && speed > 0 ? speed : 1,
     once: ds.once !== 'false',
     every: isFinite(hours) && hours >= 0 ? hours : 12,
     auto: ds.auto !== 'false'
@@ -50,6 +53,8 @@
   var KEY = 'jjgSplashSeen';
   var PRE_ID = 'jjg-splash-pre';
   var BG = '#05070d';
+  // ritmo base de la intro (1,5 = 50 % más pausada que la v3.0); data-speed lo ajusta
+  var PACE = 1.5;
   var html = document.documentElement;
 
   function reduced() {
@@ -111,6 +116,7 @@
 #jjg-splash{
   --a:#2f8cff;--a2:#97c6ff;--glow:rgba(47,140,255,.55);--a20:rgba(47,140,255,.2);
   --a35:rgba(47,140,255,.35);--word:#d9e5f7;
+  --t:1; /* multiplicador de duración (lo fija JS según data-speed) */
   --ease:cubic-bezier(.16,1,.3,1);
   --ease-io:cubic-bezier(.65,0,.35,1);
   position:fixed;top:0;right:0;bottom:0;left:0;z-index:2147483000;
@@ -118,7 +124,7 @@
   font-family:"JJG Montserrat","Segoe UI",system-ui,sans-serif;
   -webkit-font-smoothing:antialiased;user-select:none;-webkit-user-select:none;
   -webkit-tap-highlight-color:transparent;
-  transition:opacity .8s var(--ease-io),transform .8s var(--ease-io),filter .8s var(--ease-io);
+  transition:opacity calc(.8s*var(--t)) var(--ease-io),transform calc(.8s*var(--t)) var(--ease-io),filter calc(.8s*var(--t)) var(--ease-io);
 }
 #jjg-splash.out{opacity:0;transform:scale(1.06);filter:blur(6px);pointer-events:none;}
 
@@ -126,7 +132,7 @@
 #jjg-splash .glow{position:absolute;left:50%;top:50%;width:120vmax;height:120vmax;
   transform:translate(-50%,-50%) scale(.6);opacity:0;
   background:radial-gradient(circle,var(--a20),transparent 45%);
-  transition:opacity 1.6s ease,transform 3s var(--ease);}
+  transition:opacity calc(1.6s*var(--t)) ease,transform calc(3s*var(--t)) var(--ease);}
 #jjg-splash.in .glow{opacity:1;transform:translate(-50%,-50%) scale(1);}
 #jjg-splash .grid{position:absolute;top:-60px;right:-60px;bottom:-60px;left:-60px;opacity:0;
   background-image:linear-gradient(rgba(255,255,255,.045) 1px,transparent 1px),
@@ -134,7 +140,7 @@
   background-size:56px 56px;
   -webkit-mask-image:radial-gradient(ellipse at 50% 50%,#000 0,transparent 62%);
           mask-image:radial-gradient(ellipse at 50% 50%,#000 0,transparent 62%);
-  transition:opacity 2s ease;animation:jjg-drift 6s linear infinite;}
+  transition:opacity calc(2s*var(--t)) ease;animation:jjg-drift calc(6s*var(--t)) linear infinite;}
 #jjg-splash.in .grid{opacity:1;}
 @keyframes jjg-drift{to{transform:translateY(56px);}}
 
@@ -143,7 +149,7 @@
    texto se saldría por la derecha en pantallas angostas */
 #jjg-splash .brand,#jjg-splash .app{width:-webkit-max-content;width:max-content;}
 #jjg-splash .brand{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);
-  display:flex;align-items:center;transition:transform 1.1s var(--ease-io);}
+  display:flex;align-items:center;transition:transform calc(1.1s*var(--t)) var(--ease-io);}
 #jjg-splash .logo{display:flex;flex-direction:column;align-items:center;}
 #jjg-splash .mark{font-weight:800;line-height:.9;letter-spacing:.03em;
   font-size:clamp(64px,16vw,150px);white-space:nowrap;}
@@ -160,9 +166,9 @@
   #jjg-splash .mark span{color:#f4f8ff;background:none;}
 }
 #jjg-splash.in .mark span{
-  animation:jjg-rise 1.1s var(--ease) forwards, jjg-shine 1.3s var(--ease-io) .95s forwards;}
-#jjg-splash.in .mark span:nth-child(2){animation-delay:.1s,1.03s;}
-#jjg-splash.in .mark span:nth-child(3){animation-delay:.2s,1.11s;}
+  animation:jjg-rise calc(1.1s*var(--t)) var(--ease) forwards, jjg-shine calc(1.3s*var(--t)) var(--ease-io) calc(.95s*var(--t)) forwards;}
+#jjg-splash.in .mark span:nth-child(2){animation-delay:calc(.1s*var(--t)),calc(1.03s*var(--t));}
+#jjg-splash.in .mark span:nth-child(3){animation-delay:calc(.2s*var(--t)),calc(1.11s*var(--t));}
 @keyframes jjg-rise{
   from{opacity:0;transform:translateY(.35em) scale(1.15);filter:blur(14px) drop-shadow(0 0 22px var(--glow));}
   to  {opacity:1;transform:none;filter:blur(0) drop-shadow(0 0 22px var(--glow));}}
@@ -170,26 +176,26 @@
 
 #jjg-splash .line{width:100%;height:2px;margin:.5em 0 .55em;font-size:clamp(14px,2.8vw,26px);
   background:linear-gradient(90deg,transparent,var(--a),transparent);
-  transform:scaleX(0);opacity:0;transition:transform 1s var(--ease),opacity .6s ease;}
+  transform:scaleX(0);opacity:0;transition:transform calc(1s*var(--t)) var(--ease),opacity calc(.6s*var(--t)) ease;}
 #jjg-splash.line-on .line{transform:scaleX(1);opacity:1;}
 
 #jjg-splash .word{font-weight:300;color:var(--word);font-size:clamp(14px,2.8vw,26px);
   letter-spacing:.62em;margin-right:-.62em;white-space:nowrap;}
 #jjg-splash .word span,#jjg-splash .app span{display:inline-block;opacity:0;
   transform:translateY(.6em);filter:blur(6px);
-  transition:opacity .8s var(--ease),transform .9s var(--ease),filter .8s var(--ease);}
+  transition:opacity calc(.8s*var(--t)) var(--ease),transform calc(.9s*var(--t)) var(--ease),filter calc(.8s*var(--t)) var(--ease);}
 #jjg-splash.word-on .word span{opacity:1;transform:none;filter:blur(0);}
 
 #jjg-splash .by{color:#9aa3b4;font-weight:200;font-style:italic;font-size:clamp(30px,7vw,64px);
   max-width:0;opacity:0;overflow:hidden;white-space:nowrap;
-  transition:max-width 1.1s var(--ease-io),opacity .7s ease .35s,margin 1.1s var(--ease-io);}
+  transition:max-width calc(1.1s*var(--t)) var(--ease-io),opacity calc(.7s*var(--t)) ease calc(.35s*var(--t)),margin calc(1.1s*var(--t)) var(--ease-io);}
 
 /* nombre de la app */
 #jjg-splash .app{position:absolute;left:50%;top:50%;transform:translate(-50%,-55%) scale(.96);
   color:#fff;font-weight:800;white-space:nowrap;letter-spacing:.05em;
   font-size:clamp(46px,12vw,120px);
   text-shadow:0 0 40px var(--a35);
-  transition:transform 1.3s var(--ease) .2s;}
+  transition:transform calc(1.3s*var(--t)) var(--ease) calc(.2s*var(--t));}
 #jjg-splash .app span{transform:translateY(.25em);filter:blur(10px);}
 
 /* fase final: "APP by JJG Systems" */
@@ -299,7 +305,7 @@
       if (!root) unlockScroll();           // si arrancó otra intro, sigue bloqueado
       document.dispatchEvent(new CustomEvent('jjgsplash:done'));
       if (opts && typeof opts.onDone === 'function') opts.onDone();
-    }, reduced() ? 300 : 800);
+    }, reduced() ? 300 : 800 * ((opts && opts._k) || PACE));
   }
   function onKey(e) {
     if (['Enter', ' ', 'Escape'].indexOf(e.key) > -1) { e.preventDefault(); finish(); }
@@ -315,15 +321,18 @@
     detach(root);
     Array.prototype.forEach.call(document.querySelectorAll('#jjg-splash'), detach);
     current = opts;
+    opts._k = PACE / (+opts.speed > 0 ? +opts.speed : 1); // multiplicador de duración
 
     var app = String(opts.app || '').trim();
     var reduce = reduced();
+    var k = opts._k;
     var r = root = document.createElement('div');
     r.id = 'jjg-splash';
     r.setAttribute('role', 'img');
     r.setAttribute('aria-label', (app ? app + ' by ' : '') + 'JJG Systems');
     r.tabIndex = -1;
     var pal = palette(opts.color);
+    pal['--t'] = String(+k.toFixed(3));
     Object.keys(pal).forEach(function (k) { r.style.setProperty(k, pal[k]); });
     r.innerHTML =
       '<div aria-hidden="true">' +
@@ -332,10 +341,10 @@
       '<div class="brand"><span class="by">by</span><div class="logo">' +
       '<div class="mark"><span>J</span><span>J</span><span>G</span></div>' +
       '<div class="line"></div><div class="word"></div></div></div></div>';
-    letters(r.querySelector('.word'), 'SYSTEMS', .06);
+    letters(r.querySelector('.word'), 'SYSTEMS', .06 * k);
 
     var appEl = r.querySelector('.app');
-    letters(appEl, app.toUpperCase(), .05);
+    letters(appEl, app.toUpperCase(), .05 * k);
     if (app.length > 8) appEl.style.fontSize = 'min(120px,' + (96 / app.length).toFixed(2) + 'vw)';
 
     r.addEventListener('click', finish);
@@ -349,7 +358,7 @@
     }
     void r.offsetWidth;
 
-    function at(ms, fn) { timers.push(setTimeout(fn, reduce ? Math.min(ms, 200) : ms)); }
+    function at(ms, fn) { timers.push(setTimeout(fn, reduce ? Math.min(ms, 200) : ms * k)); }
 
     at(60,  function () { r.classList.add('in'); });
     if (opts.sound && !reduce) at(140, function () { sfx('hit'); });
@@ -361,7 +370,7 @@
       at(2150, function () { r.classList.add('endorse'); if (opts.sound && !reduce) sfx('chime'); });
       end = 4100;
     }
-    timers.push(setTimeout(finish, reduce ? 1400 : end));
+    timers.push(setTimeout(finish, reduce ? 1400 : end * k));
   }
 
   /* ---------------- Arranque automático ---------------- */
@@ -417,6 +426,6 @@
     }
   }
 
-  window.JJGSplash = { play: play, skip: finish, version: '3.1' };
+  window.JJGSplash = { play: play, skip: finish, version: '3.2' };
   boot();
 })();
