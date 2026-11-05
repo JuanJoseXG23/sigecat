@@ -10,8 +10,43 @@
     />
     <link rel="icon" type="image/webp" href="/src/img/Escudo_de_Girardota.webp" />
     <title>SIGECAT · Girardota</title>
-    <!-- Intro animada "SIGECAT by JJG Systems" (una vez por sesión; se salta con clic o Esc) -->
-    <script src="%BASE_URL%jjg-splash.js" data-app="SIGECAT" data-color="#1FA34A"></script>
+    <!--
+      Intro animada "SIGECAT by JJG Systems": se muestra como máximo una vez cada 12 h
+      (compartido entre pestañas) y se salta con clic o Esc. Este cargador solo descarga
+      jjg-splash.js cuando toca mostrarla, así que no frena la carga normal de SIGECAT.
+      Si el script no llega en 2,5 s o falla, la app se muestra sin intro.
+    -->
+    <script>
+      ;(function (d, key, hours) {
+        try {
+          if (sessionStorage.getItem(key)) return
+          var t = +localStorage.getItem(key)
+          if (t && Date.now() - t >= 0 && Date.now() - t < hours * 36e5) return
+        } catch (e) {}
+        var pre = d.createElement('style')
+        pre.id = 'jjg-splash-pre'
+        pre.textContent = 'html{background:#05070d!important}body{opacity:0!important}'
+        d.head.appendChild(pre)
+        var unveil = function () {
+          if (pre.parentNode) pre.parentNode.removeChild(pre)
+        }
+        var guard = setTimeout(unveil, 2500)
+        var s = d.createElement('script')
+        s.src = '%BASE_URL%jjg-splash.js'
+        s.setAttribute('data-app', 'SIGECAT')
+        s.setAttribute('data-color', '#1FA34A')
+        s.setAttribute('data-every', String(hours))
+        s.setAttribute('data-pre', '1')
+        s.onload = function () {
+          clearTimeout(guard)
+        }
+        s.onerror = function () {
+          clearTimeout(guard)
+          unveil()
+        }
+        d.head.appendChild(s)
+      })(document, 'jjgSplashSeen', 12)
+    </script>
   </head>
   <body>
     <div id="root"></div>
