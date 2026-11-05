@@ -4,3 +4,4 @@ node_modules
 secrets
 .wrangler
 .superpowers
+public/jjg-splash.js
