@@ -95,6 +95,28 @@ Con datos del responsable:
 - D-26: hoy el formulario permite dejar el expediente sin responsable; falta decidir si se asigna
   solo a quien lo registra.
 
+De la revisión general del 27 de noviembre de 2026 (requieren decisión del responsable):
+
+- **Tope de la ampliación** (`MAX_EXTENSION_FACTOR = 2` en `src/lib/deadline-extension.ts`): el
+  código permite ampliar hasta 2 veces el término **además** del inicial (15 días → hasta 30
+  más, 45 en total), mientras el mensaje y esta documentación dicen "no puede exceder el doble
+  del inicial" (que se puede leer como 30 en total). Confirmar con jurídica la lectura del
+  parágrafo del art. 14 (Ley 1755 de 2015) y alinear código, regla y textos.
+- **Enlaces de OneDrive de otra organización**: hoy se acepta cualquier `*.sharepoint.com`.
+  Restringirlo al inquilino de la Alcaldía requiere su nombre exacto y decidir qué pasa con los
+  enlaces ya guardados de otro dominio (dejarían de poder corregirse).
+- **Radicados de salida únicos entre expedientes** (colección `radicadosSalida/{numero}`, como
+  la de entrada): garantiza la unicidad solo de los números nuevos, porque los existentes no se
+  migran. Toca cinco puntos que registran radicados y la corrección de Radicación.
+- **zod 4**: `npm audit` reporta una vulnerabilidad en zod 3 que solo afecta la validación de
+  formularios en el navegador. La actualización cambia la API; va en una fase propia.
+- **Recordatorios marcados como hechos**: desde esta revisión, Apps Script ya no envía el correo
+  del día de un recordatorio que su destinatario marcó como hecho (queda `Omitido`).
+- **Plazo editado solo por ampliación** (regla pendiente de publicar): que un Funcionario solo
+  pueda mover `fechaLimite` con una ampliación o al corregir la fecha de radicado o el tipo de
+  trámite. Se publica cuando la app que ya no recalcula el plazo al editar lleve al menos un día
+  en producción.
+
 De otras dependencias: acciones de cumplimiento normativo (RNBD, aviso de privacidad, Ley 1712,
 constancia con Archivo, MSPI), ver [cumplimiento-normativo.md](cumplimiento-normativo.md).
 

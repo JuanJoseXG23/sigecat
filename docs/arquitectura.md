@@ -95,3 +95,16 @@ npm run build
 
 Las reglas de Firestore **no** se publican con el `push`; se despliegan aparte con
 `firebase deploy --only firestore:rules --project sigecat-7c6ec`.
+
+Orden cuando un cambio toca varias piezas:
+
+1. **Índices** (`firebase deploy --only firestore:indexes --project sigecat-7c6ec`; si pregunta
+   por borrar índices que no están en el archivo, responder **No**). Esperar a que la consola
+   los muestre como **Habilitado**.
+2. **Código** que usa esos índices: la app (`push`), Apps Script (pegar `Code.gs`) o el Worker
+   (`cd worker && npm run deploy`).
+3. **Reglas** que dependen de código nuevo, cuando ese código ya esté publicado y las pestañas
+   abiertas se hayan recargado.
+
+Una regla que falle en producción se deshace desde el historial de reglas de la consola de
+Firebase, sin tocar datos.

@@ -94,7 +94,28 @@ conocimiento) se cierra en **Asignado** (sin nombrar responsable) o en **En resp
 motivo en observaciones (mínimo 5 caracteres). Queda en estado `Sin actuación`, inactiva, con
 `fechaCierre`, en el Histórico. Como `Transferido`, no cuenta como respondida ni en la oportunidad
 (Reportes y Panel de dirección), no aparece en el calendario y Reportes la cuenta aparte.
-`firestore.rules` deja al Funcionario cerrarla igual que un `Archivo (Finalizado)`.
+`firestore.rules` deja al Funcionario cerrarla solo desde `Asignado` o `En respuesta`.
+
+**Cierres con confirmación.** Cuando la actuación cierra el expediente (sin actuación, o el
+radicado que lo finaliza), el botón dice **Cerrar expediente** y pide un segundo paso antes de
+guardar. Si mientras el diálogo estaba abierto otra persona (u otra pestaña) hizo avanzar o
+cerró el expediente, no se guarda nada y se pide revisar (`src/lib/expected-state.ts`).
+
+**Lo que exigen las reglas al Funcionario** (los supervisores corrigen sin estas
+restricciones):
+
+- Finalizar como `Archivo (Finalizado)` registra en la misma escritura un
+  `numeroRadicadoActuacion` nuevo.
+- El responsable asignado es un usuario activo del directorio (`directorioUsuarios`).
+- Cada entrada del historial lleva la hora del servidor y su forma exacta: no se puede fechar
+  hacia atrás.
+- Los radicados nuevos y los avisos de asignación solo se escriben en el mismo lote que
+  actualiza el expediente.
+- El Administrador no se cambia su propio rol ni se desactiva.
+
+**Fechas de los radicados.** En los pasos con radicado, la fecha no puede ser futura ni
+anterior a la radicación del expediente, y la de envío no puede ser futura ni anterior a la del
+radicado. Lo mismo vale para el oficio de una transferencia.
 
 Cada número de radicado registrado en el flujo crea un documento en `radicados` (tipo `Salida` o
 `Traslado`) y se guarda en el expediente como `numeroRadicadoActuacion`, sin reemplazar el
@@ -129,7 +150,11 @@ modifica ese módulo y su prueba, y se actualiza esta tabla.
   Colombia** (calculados para cualquier año en `src/lib/colombian-holidays.ts`: Ley 51 de 1983 y
   fechas que dependen de la Pascua) y los **días adicionales sin atención** de Configuración.
 - `diasRestantes` se recalcula cada vez que se consulta un expediente.
-- `fechaLimite` se guarda al crear o editar el expediente. Si cambian las reglas del término (por
+- `fechaLimite` se guarda al crear el expediente. Al editarlo solo se recalcula si cambia la
+  fecha de radicado (con el término guardado en `diasTermino`) o el tipo de trámite (con el
+  término del tipo nuevo); corregir otros datos no la mueve, aunque el tipo haya cambiado sus
+  días o se haya desactivado. El historial muestra la fecha límite anterior y la nueva
+  (`src/lib/expedient-edit.ts`). Si cambian las reglas del término (por
   ejemplo, los festivos), `npx tsx scripts/recalculate-deadlines.ts` lista los expedientes con una
   fecha límite distinta a la que corresponde y `--apply` los corrige, dejando nota en el historial.
 - Semáforo (`estadoTermino`): **Vencido** si quedan menos de 0 días; **Próximo a vencer** si quedan
