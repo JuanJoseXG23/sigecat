@@ -289,14 +289,14 @@ export async function listHistoricalExpedients(participant?: string): Promise<Ex
 /**
  * Cerrados con cambios desde `since`. Un expediente cerrado desde esa fecha se actualizó por
  * última vez después de ella, así que basta con ese rango para no descargar todo el archivo.
- * `activo` se filtra aquí. Pendiente: cuando el índice (activo, fechaActualizacion) de
- * firestore.indexes.json esté Habilitado en producción, añadir where('activo', '==', false)
- * para no leer (ni cobrar) los activos, que el panel ya tiene en su otra consulta.
+ * Filtra `activo == false` en Firestore (índice activo + fechaActualizacion) para no leer ni
+ * cobrar los activos, que el panel ya tiene en su otra consulta.
  */
 export async function listClosedExpedientsSince(since: Date): Promise<Expedient[]> {
   const snapshot = await getDocs(
     query(
       collection(firestore, EXPEDIENTS_COLLECTION),
+      where('activo', '==', false),
       where('fechaActualizacion', '>=', Timestamp.fromDate(since)),
     ),
   )
