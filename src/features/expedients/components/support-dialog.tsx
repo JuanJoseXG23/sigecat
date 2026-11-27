@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Handshake } from 'lucide-react'
 import { useState } from 'react'
 import { Button } from '@/components/ui/button'
@@ -8,8 +8,9 @@ import { Field } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { Select } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
-import { EXPEDIENT_QUERIES } from '@/features/expedients/expedient-queries'
+import { invalidateExpedientQueries } from '@/features/expedients/expedient-queries'
 import { useAuth } from '@/hooks/use-auth'
+import { useUserDirectory } from '@/hooks/use-user-directory'
 import { DEPENDENCIES, toDependencyId } from '@/lib/dependencies'
 import { normalizeSearch } from '@/lib/format'
 import {
@@ -18,7 +19,6 @@ import {
   MAX_SUPPORT_DESCRIPTION,
 } from '@/lib/response-support'
 import { addResponseSupport } from '@/services/expedient.service'
-import { listDirectory } from '@/services/user-profile.service'
 import type { Expedient } from '@/types/expedient'
 
 interface SupportDialogProps {
@@ -31,10 +31,7 @@ interface SupportDialogProps {
 export function SupportDialog({ expedient, onClose, onCompleted }: SupportDialogProps) {
   const { user } = useAuth()
   const client = useQueryClient()
-  const { data: directory = [] } = useQuery({
-    queryKey: ['user-directory'],
-    queryFn: listDirectory,
-  })
+  const { data: directory = [] } = useUserDirectory()
   const [values, setValues] = useState(EMPTY_RESPONSE_SUPPORT)
   const people = directory.filter((entry) => entry.activo)
   const linked = people.find(
@@ -57,9 +54,7 @@ export function SupportDialog({ expedient, onClose, onCompleted }: SupportDialog
       return addResponseSupport(expedient.id, input, user.uid)
     },
     onSuccess: async () => {
-      await Promise.all(
-        EXPEDIENT_QUERIES.map((key) => client.invalidateQueries({ queryKey: [key] })),
-      )
+      await invalidateExpedientQueries(client)
       onCompleted()
     },
   })

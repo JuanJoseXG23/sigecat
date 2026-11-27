@@ -1,5 +1,7 @@
-import { AlertTriangle, CheckCircle2, Info, XCircle, type LucideIcon } from 'lucide-react'
+import { AlertTriangle, CheckCircle2, Info, RotateCw, XCircle, type LucideIcon } from 'lucide-react'
 import type { ReactNode } from 'react'
+import { Button } from '@/components/ui/button'
+import { describeError } from '@/lib/firebase-errors'
 import { cn } from '@/lib/utils'
 
 type Tone = 'info' | 'success' | 'warning' | 'error'
@@ -37,10 +39,32 @@ export function Alert({
   )
 }
 
-/** Mensaje de error de una mutación o consulta, o nada si no hay error. */
-export function ErrorAlert({ error, fallback }: { error: unknown; fallback: string }) {
+/**
+ * Mensaje de error de una mutación o consulta, o nada si no hay error. Con `onRetry`
+ * ofrece volver a intentar (p. ej. el refetch de la consulta que falló).
+ */
+export function ErrorAlert({
+  error,
+  fallback,
+  onRetry,
+  className,
+}: {
+  error: unknown
+  fallback: string
+  onRetry?: () => void
+  className?: string
+}) {
   if (!error) return null
-  return <Alert tone="error">{error instanceof Error ? error.message : fallback}</Alert>
+  return (
+    <Alert tone="error" className={className}>
+      <p>{describeError(error, fallback)}</p>
+      {onRetry && (
+        <Button variant="outline" size="sm" className="mt-2" onClick={onRetry}>
+          <RotateCw size={14} aria-hidden="true" /> Reintentar
+        </Button>
+      )}
+    </Alert>
+  )
 }
 
 export function EmptyState({

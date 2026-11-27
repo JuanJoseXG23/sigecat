@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { BellPlus, Plus, Trash2 } from 'lucide-react'
 import { useState } from 'react'
 import { Button } from '@/components/ui/button'
@@ -8,6 +8,7 @@ import { Field } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 import { useAuth } from '@/hooks/use-auth'
+import { useUserDirectory } from '@/hooks/use-user-directory'
 import { toDateKey } from '@/lib/expedient-deadline'
 import { formatLongDate } from '@/lib/format'
 import { isSupervisor } from '@/lib/permissions'
@@ -19,7 +20,6 @@ import {
   type ReminderDocument,
 } from '@/lib/reminders'
 import { createReminders } from '@/services/reminder.service'
-import { listDirectory } from '@/services/user-profile.service'
 
 interface ReminderDialogProps {
   /** Día sugerido (yyyy-mm-dd); si ya pasó, se usa hoy. */
@@ -35,10 +35,7 @@ export function ReminderDialog({ day, personUid, onClose }: ReminderDialogProps)
   const client = useQueryClient()
   const supervisor = isSupervisor(profile)
   const today = toDateKey(new Date())
-  const { data: directory = [] } = useQuery({
-    queryKey: ['user-directory'],
-    queryFn: listDirectory,
-  })
+  const { data: directory = [] } = useUserDirectory()
   const people = directory.filter((entry) => entry.activo)
   const [title, setTitle] = useState('')
   const [description, setDescription] = useState('')

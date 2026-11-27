@@ -1,8 +1,8 @@
 import { Archive, Download, Search, X } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { useMemo } from 'react'
 import { Link } from 'react-router-dom'
 import { Button } from '@/components/ui/button'
-import { EmptyState, TableSkeleton } from '@/components/ui/feedback'
+import { EmptyState, ErrorAlert, TableSkeleton } from '@/components/ui/feedback'
 import { Input } from '@/components/ui/input'
 import { PageHeader } from '@/components/ui/page-header'
 import { Select } from '@/components/ui/select'
@@ -14,14 +14,17 @@ import { matchesExpedientSearch } from '@/features/expedients/expedient-filters'
 import { useArchiveYear } from '@/hooks/use-archive-years'
 import { useHistoricalExpedients } from '@/hooks/use-historical-expedients'
 import { useProcedureTypes } from '@/hooks/use-procedure-types'
+import { oneOf, useUrlFilters } from '@/hooks/use-url-filters'
 import { downloadCsv } from '@/lib/csv'
 import {
+  CORRESPONDENCE_CLASSES,
   getCorrespondenceClass,
   matchesCorrespondence,
-  type CorrespondenceClass,
 } from '@/lib/correspondence'
-import { matchesDependency } from '@/lib/dependencies'
+import { DEPENDENCIES, matchesDependency } from '@/lib/dependencies'
+import { toDateKey } from '@/lib/expedient-deadline'
 import { formatDate } from '@/lib/format'
+import { ALL_YEARS } from '@/lib/periods'
 import { getClosingDate, type Expedient } from '@/types/expedient'
 
 interface Row {
@@ -34,7 +37,7 @@ const responsibleOf = (item: Expedient) =>
 
 function exportRows(rows: Row[]) {
   downloadCsv(
-    `historico-sigecat-${new Date().toISOString().slice(0, 10)}.csv`,
+    `historico-sigecat-${toDateKey(new Date())}.csv`,
     [
       'Radicado',
       'Correspondencia',
@@ -70,14 +73,23 @@ function exportRows(rows: Row[]) {
 }
 
 export function HistoricalPage() {
-  const archiveYear = useArchiveYear('fechaCierre')
+  // Búsqueda, año y filtros viven en la URL (p. ej. el enlace desde Expedientes trae ?q=).
+  const { params, setFilters } = useUrlFilters()
+  const yearParam = params.get('anio')
+  const archiveYear = useArchiveYear('fechaCierre', {
+    value: yearParam === ALL_YEARS || /^\d{4}$/.test(yearParam ?? '') ? yearParam : null,
+    setValue: (value) => setFilters({ anio: value }),
+  })
   const year = archiveYear.year
-  const { data = [], isLoading } = useHistoricalExpedients(year)
+  const { data = [], isLoading, error, refetch } = useHistoricalExpedients(year)
   const { data: types = [] } = useProcedureTypes()
-  const [search, setSearch] = useState('')
-  const [type, setType] = useState('')
-  const [dependency, setDependency] = useState('')
-  const [correspondence, setCorrespondence] = useState<'' | CorrespondenceClass>('')
+  const search = params.get('q') ?? ''
+  const type = params.get('tramite') ?? ''
+  const dependency = oneOf(
+    params.get('area'),
+    DEPENDENCIES.map((item) => item.id),
+  )
+  const correspondence = oneOf(params.get('correspondencia'), CORRESPONDENCE_CLASSES)
 
   const all = useMemo(() => data.map((item) => ({ item, closing: getClosingDate(item) })), [data])
   const years = archiveYear.yearsFor(all.map((row) => row.closing.getFullYear()))
@@ -115,22 +127,26 @@ export function HistoricalPage() {
           <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-slate-400" />
           <Input
             value={search}
-            onChange={(event) => setSearch(event.target.value)}
+            onChange={(event) => setFilters({ q: event.target.value })}
             className="pl-9"
             placeholder="Radicado, solicitante, documento o predio"
             aria-label="Buscar en el histórico"
           />
         </div>
-        <DependencyFilter className="lg:w-48" value={dependency} onChange={setDependency} />
+        <DependencyFilter
+          className="lg:w-48"
+          value={dependency}
+          onChange={(value) => setFilters({ area: value })}
+        />
         <CorrespondenceFilter
           className="lg:w-52"
           value={correspondence}
-          onChange={setCorrespondence}
+          onChange={(value) => setFilters({ correspondencia: value })}
         />
         <Select
           className="lg:w-56"
           value={type}
-          onChange={(event) => setType(event.target.value)}
+          onChange={(event) => setFilters({ tramite: event.target.value })}
           aria-label="Tipo de trámite"
         >
           <option value="">Todos los trámites</option>
@@ -150,17 +166,20 @@ export function HistoricalPage() {
         {hasFilters && (
           <Button
             variant="ghost"
-            onClick={() => {
-              setSearch('')
-              setDependency('')
-              setCorrespondence('')
-              setType('')
-            }}
+            onClick={() =>
+              setFilters({ q: null, area: null, correspondencia: null, tramite: null })
+            }
           >
             <X size={16} /> Limpiar
           </Button>
         )}
       </div>
+
+      <ErrorAlert
+        error={error}
+        fallback="No fue posible cargar el histórico."
+        onRetry={() => void refetch()}
+      />
 
       <div className="table-shell overflow-x-auto">
         <table className="data-table min-w-[820px]">
@@ -215,12 +234,22 @@ export function HistoricalPage() {
               ))}
           </tbody>
         </table>
-        {!isLoading && !rows.length && (
+        {!isLoading && !error && !rows.length && (
           <EmptyState
             icon={Archive}
-            title={hasFilters ? 'Nada coincide con los filtros' : 'Aún no hay expedientes cerrados'}
+            title={
+              hasFilters
+                ? 'Nada coincide con los filtros'
+                : year !== undefined
+                  ? `No hay expedientes cerrados en ${year}`
+                  : 'Aún no hay expedientes cerrados'
+            }
             description={
-              hasFilters ? undefined : 'Al finalizar o archivar un expediente aparecerá aquí.'
+              hasFilters
+                ? undefined
+                : year !== undefined
+                  ? 'Elige otro año de cierre para consultar más expedientes.'
+                  : 'Al finalizar o archivar un expediente aparecerá aquí.'
             }
           />
         )}

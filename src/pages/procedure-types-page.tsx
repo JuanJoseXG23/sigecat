@@ -46,7 +46,7 @@ const LEGAL_TERMS = [
 ] as const
 
 export function ProcedureTypesPage() {
-  const { data = [], isLoading } = useProcedureTypes()
+  const { data = [], isLoading, error: typesError, refetch } = useProcedureTypes()
   const client = useQueryClient()
   const toast = useToast()
   const [search, setSearch] = useState('')
@@ -60,6 +60,7 @@ export function ProcedureTypesPage() {
   const errors = form.formState.errors
   const refresh = () => client.invalidateQueries({ queryKey: ['procedure-types'] })
   const close = () => {
+    save.reset()
     setFormOpen(false)
     setEditing(undefined)
     form.reset(empty)
@@ -76,7 +77,7 @@ export function ProcedureTypesPage() {
     mutationFn: deactivateProcedureType,
     onSuccess: async () => {
       await refresh()
-      setDeactivating(undefined)
+      closeDeactivate()
       toast({ title: 'Trámite desactivado', description: 'Ya no se ofrece al radicar.' })
     },
   })
@@ -84,7 +85,16 @@ export function ProcedureTypesPage() {
     () => data.filter((item) => normalizeSearch(item.nombre).includes(normalizeSearch(search))),
     [data, search],
   )
+  const openDeactivate = (item: ProcedureType) => {
+    remove.reset()
+    setDeactivating(item)
+  }
+  const closeDeactivate = () => {
+    remove.reset()
+    setDeactivating(undefined)
+  }
   const openForm = (item?: ProcedureType) => {
+    save.reset()
     setEditing(item)
     form.reset(
       item
@@ -112,7 +122,11 @@ export function ProcedureTypesPage() {
           </Button>
         }
       />
-      <ErrorAlert error={remove.error} fallback="No fue posible desactivar el trámite." />
+      <ErrorAlert
+        error={typesError}
+        fallback="No fue posible cargar los tipos de trámite."
+        onRetry={() => void refetch()}
+      />
 
       <div className="relative">
         <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-slate-400" />
@@ -171,7 +185,7 @@ export function ProcedureTypesPage() {
                     <Button
                       variant="ghost-destructive"
                       size="icon"
-                      onClick={() => setDeactivating(item)}
+                      onClick={() => openDeactivate(item)}
                       aria-label={`Desactivar ${item.nombre}`}
                     >
                       <PowerOff size={16} />
@@ -182,7 +196,7 @@ export function ProcedureTypesPage() {
             ))}
           </tbody>
         </table>
-        {!isLoading && !rows.length && (
+        {!isLoading && !typesError && !rows.length && (
           <EmptyState
             icon={FileCog}
             title={search ? 'Sin resultados' : 'No hay tipos de trámite'}
@@ -256,7 +270,8 @@ export function ProcedureTypesPage() {
         confirmLabel="Desactivar"
         tone="destructive"
         pending={remove.isPending}
-        onCancel={() => setDeactivating(undefined)}
+        error={remove.error}
+        onCancel={closeDeactivate}
         onConfirm={() => deactivating && remove.mutate(deactivating.id)}
       >
         “{deactivating?.nombre}” dejará de ofrecerse al radicar. Los expedientes existentes

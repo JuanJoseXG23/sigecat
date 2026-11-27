@@ -9,7 +9,7 @@ import { Field } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { Select } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
-import { EXPEDIENT_QUERIES } from '@/features/expedients/expedient-queries'
+import { invalidateExpedientQueries } from '@/features/expedients/expedient-queries'
 import { useAuth } from '@/hooks/use-auth'
 import { getCorrespondenceClass } from '@/lib/correspondence'
 import { DEPENDENCIES, getDependencyName, getExpedientDependency } from '@/lib/dependencies'
@@ -34,10 +34,13 @@ interface TransferDialogProps {
 export function TransferDialog({ expedient, onClose, onCompleted }: TransferDialogProps) {
   const { user, profile } = useAuth()
   const client = useQueryClient()
-  const [values, setValues] = useState<TransferInput>({
+  const [initialValues] = useState<TransferInput>(() => ({
     ...EMPTY_TRANSFER_INPUT,
     date: toDateKey(new Date()),
-  })
+  }))
+  const [values, setValues] = useState<TransferInput>(initialValues)
+  // Hay algo diligenciado: cerrar con Escape o clic fuera pide confirmación.
+  const dirty = JSON.stringify(values) !== JSON.stringify(initialValues)
   const [showOficio, setShowOficio] = useState(false)
   const [confirming, setConfirming] = useState(false)
   const update = (changes: Partial<TransferInput>) => setValues({ ...values, ...changes })
@@ -65,9 +68,7 @@ export function TransferDialog({ expedient, onClose, onCompleted }: TransferDial
       )
     },
     onSuccess: async () => {
-      await Promise.all(
-        EXPEDIENT_QUERIES.map((key) => client.invalidateQueries({ queryKey: [key] })),
-      )
+      await invalidateExpedientQueries(client)
       onCompleted(destinationName)
     },
     onSettled: () => setConfirming(false),
@@ -79,6 +80,7 @@ export function TransferDialog({ expedient, onClose, onCompleted }: TransferDial
       <Dialog
         open={!confirming}
         onClose={onClose}
+        dirty={dirty}
         size="lg"
         busy={save.isPending}
         kicker={`Radicado ${expedient.numeroRadicado}`}
@@ -107,7 +109,8 @@ export function TransferDialog({ expedient, onClose, onCompleted }: TransferDial
           <ErrorAlert error={save.error} fallback="No fue posible transferir el expediente." />
           <Alert tone="info" title="El expediente se cierra aquí">
             Queda constancia de a dónde se envió, cuándo y por qué, y pasa al Histórico. Para
-            trasladar y luego responder al ciudadano, use Continuar → Traslado por competencia.
+            trasladar y luego responder al ciudadano, use Definir actuación → Trasladar por
+            competencia.
           </Alert>
 
           <div className="grid gap-4 sm:grid-cols-2">

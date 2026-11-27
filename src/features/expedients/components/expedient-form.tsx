@@ -45,6 +45,8 @@ interface ExpedientFormProps {
   isSaving: boolean
   onCancel: () => void
   onSubmit: (values: ExpedientFormData) => Promise<void>
+  /** Avisa si hay algo diligenciado, para pedir confirmación antes de cerrar la ventana. */
+  onDirtyChange?: (dirty: boolean) => void
 }
 
 const emptyApplicant = {
@@ -145,6 +147,7 @@ export function ExpedientForm({
   isSaving,
   onCancel,
   onSubmit,
+  onDirtyChange,
 }: ExpedientFormProps) {
   const entryFilingLocked = Boolean(expedient) && !canEditEntryFiling
   const { profile } = useAuth()
@@ -209,8 +212,28 @@ export function ExpedientForm({
     form.reset(getDefaultValues(expedient, ownDependency))
   }, [expedient, form, ownDependency])
 
+  const isDirty = form.formState.isDirty
+  useEffect(() => {
+    onDirtyChange?.(isDirty)
+  }, [isDirty, onDirtyChange])
+
   const submit: SubmitHandler<FormValues> = async (values) => {
-    await onSubmit(values)
+    // La correspondencia interna no muestra documento ni calidad del solicitante: si quedaron
+    // de cuando era externa, no se guardan.
+    await onSubmit(
+      // Solo al registrar: al editar no se borra nada que ya esté guardado.
+      values.clase === 'Interna' && !expedient
+        ? {
+            ...values,
+            solicitantes: values.solicitantes.map((applicant) => {
+              const sender = { ...applicant }
+              delete sender.documento
+              delete sender.tipoSolicitante
+              return sender
+            }),
+          }
+        : values,
+    )
   }
 
   return (

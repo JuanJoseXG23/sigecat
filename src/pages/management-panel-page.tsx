@@ -16,7 +16,7 @@ import { useMemo, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { Badge, type BadgeVariant } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { EmptyState, Skeleton } from '@/components/ui/feedback'
+import { EmptyState, ErrorAlert, Skeleton } from '@/components/ui/feedback'
 import { Input } from '@/components/ui/input'
 import { DependencyFilter } from '@/features/expedients/components/dependency-filter'
 import { InquiryDialog } from '@/features/expedients/components/inquiry-dialog'
@@ -45,11 +45,11 @@ import { listMyInquiries, type InquiryStatus } from '@/services/inquiry.service'
 import { getResponseDate, type Expedient, type ExpedientStatus } from '@/types/expedient'
 
 /**
- * Los activos y las preguntas se vuelven a consultar cada 15 minutos (solo con la pestaña
+ * Los activos y las preguntas se vuelven a consultar cada 30 minutos (solo con la pestaña
  * visible); los cerrados cambian poco y se actualizan con el botón o al actuar. Cada documento
  * leído cuenta para la cuota diaria de Firestore.
  */
-const REFRESH_MS = 15 * 60_000
+const REFRESH_MS = 30 * 60_000
 /** Meses de la gráfica de radicados y respondidos. */
 const SERIES_MONTHS = 6
 
@@ -309,6 +309,25 @@ export function ManagementPanelPage() {
           </Button>
         </div>
       </div>
+
+      <ErrorAlert
+        error={active.error}
+        fallback="No fue posible cargar los expedientes en trámite."
+        onRetry={() => void active.refetch()}
+        className="no-print"
+      />
+      <ErrorAlert
+        error={closed.error}
+        fallback="No fue posible cargar los expedientes cerrados."
+        onRetry={() => void closed.refetch()}
+        className="no-print"
+      />
+      <ErrorAlert
+        error={inquiries.error}
+        fallback="No fue posible cargar las preguntas a los responsables."
+        onRetry={() => void inquiries.refetch()}
+        className="no-print"
+      />
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
         {loading ? (
@@ -631,6 +650,8 @@ export function ManagementPanelPage() {
           rows={rows}
           isLoading={active.isLoading}
           isError={active.isError}
+          error={active.error}
+          onRetry={() => void active.refetch()}
           empty={
             <EmptyState
               icon={CheckCircle2}

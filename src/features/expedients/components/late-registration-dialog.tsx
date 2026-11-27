@@ -22,7 +22,7 @@ import { Field, Switch } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { Select } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
-import { EXPEDIENT_QUERIES } from '@/features/expedients/expedient-queries'
+import { invalidateExpedientQueries } from '@/features/expedients/expedient-queries'
 import { useAssignableOfficials } from '@/hooks/use-assignable-officials'
 import { useAuth } from '@/hooks/use-auth'
 import { useBusinessConfiguration } from '@/hooks/use-business-configuration'
@@ -227,13 +227,18 @@ export function LateRegistrationDialog({
   const { data: procedureTypes = [] } = useProcedureTypes()
   const { data: officials = [] } = useAssignableOfficials()
   const scope = getLateRegistrationScope(expedient.estado)!
-  const [values, setValues] = useState<LateRegistrationInput>({
+  const [initialValues] = useState<LateRegistrationInput>(() => ({
     ...EMPTY_LATE_REGISTRATION,
     outcome: scope.outcomes[0],
-  })
+  }))
+  const [values, setValues] = useState<LateRegistrationInput>(initialValues)
   const [days, setDays] = useState('')
   const [assigneeUid, setAssigneeUid] = useState('')
   const [respondedByUid, setRespondedByUid] = useState('')
+  // Hay algo diligenciado: cerrar con Escape o clic fuera pide confirmación.
+  const dirty =
+    Boolean(days || assigneeUid || respondedByUid) ||
+    JSON.stringify(values) !== JSON.stringify(initialValues)
   const [current, setCurrent] = useState<LateSection>('situation')
   const update = (changes: Partial<LateRegistrationInput>) =>
     setValues((previous) => ({ ...previous, ...changes }))
@@ -307,9 +312,7 @@ export function LateRegistrationDialog({
       )
     },
     onSuccess: async (plan) => {
-      await Promise.all(
-        EXPEDIENT_QUERIES.map((key) => client.invalidateQueries({ queryKey: [key] })),
-      )
+      await invalidateExpedientQueries(client)
       onCompleted(plan)
     },
   })
@@ -336,6 +339,7 @@ export function LateRegistrationDialog({
     <Dialog
       open
       onClose={onClose}
+      dirty={dirty}
       size="lg"
       busy={save.isPending}
       kicker={`Radicado ${expedient.numeroRadicado} · ${expedient.estado}`}

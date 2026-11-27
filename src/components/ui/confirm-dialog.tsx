@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import { Button } from '@/components/ui/button'
 import { Dialog } from '@/components/ui/dialog'
+import { ErrorAlert } from '@/components/ui/feedback'
 
 interface ConfirmDialogProps {
   open: boolean
@@ -11,6 +12,8 @@ interface ConfirmDialogProps {
   pending?: boolean
   /** Deshabilita la confirmación mientras falte un dato. */
   disabled?: boolean
+  /** Error de la acción confirmada (p. ej. mutation.error); se muestra dentro de la ventana. */
+  error?: unknown
   onConfirm: () => void
   onCancel: () => void
 }
@@ -24,6 +27,7 @@ export function ConfirmDialog({
   tone = 'default',
   pending = false,
   disabled = false,
+  error,
   onConfirm,
   onCancel,
 }: ConfirmDialogProps) {
@@ -45,7 +49,10 @@ export function ConfirmDialog({
         </>
       }
     >
-      <div className="text-sm leading-6 text-slate-600">{children}</div>
+      <div className="space-y-3">
+        <ErrorAlert error={error} fallback="No fue posible completar la acción." />
+        <div className="text-sm leading-6 text-slate-600">{children}</div>
+      </div>
     </Dialog>
   )
 }

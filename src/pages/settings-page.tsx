@@ -8,7 +8,7 @@ import {
   Mail,
   Trash2,
 } from 'lucide-react'
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
@@ -20,14 +20,26 @@ import { Input } from '@/components/ui/input'
 import { PageHeader } from '@/components/ui/page-header'
 import { Select } from '@/components/ui/select'
 import { useToast } from '@/components/ui/toast-context'
+import { invalidateExpedientQueries } from '@/features/expedients/expedient-queries'
 import { useAuth } from '@/hooks/use-auth'
 import { useBusinessConfiguration } from '@/hooks/use-business-configuration'
 import { getColombianHolidays, isColombianHoliday } from '@/lib/colombian-holidays'
 import { formatLongDate } from '@/lib/format'
 import { cn } from '@/lib/utils'
-import { saveBusinessConfiguration } from '@/services/business-rules.service'
+import {
+  saveBusinessConfiguration,
+  saveEmailAlertsEnabled,
+} from '@/services/business-rules.service'
 import { getEmailTestRequest, requestEmailTest } from '@/services/email-test.service'
-import { listAlertRecipients, setDeadlineEmailAlerts } from '@/services/user-profile.service'
+import { isAssignable, listUsers, setDeadlineEmailAlerts } from '@/services/user-profile.service'
+import type { UserProfile } from '@/types/user'
+
+/** Si el correo de prueba no se confirma en este tiempo, se deja de consultar. */
+const EMAIL_TEST_TIMEOUT_MS = 10 * 60 * 1000
+
+function selectAlertRecipients(users: UserProfile[]): UserProfile[] {
+  return users.filter(isAssignable)
+}
 
 const deadlineSchema = z.object({
   umbralProximoVencer: z.coerce.number().int().min(1, 'Mínimo 1 día.').max(30, 'Máximo 30 días.'),
@@ -111,25 +123,45 @@ export function SettingsPage() {
   const toast = useToast()
   const { profile } = useAuth()
   const { data, isLoading } = useBusinessConfiguration()
+  // Misma clave que la página de Usuarios: un solo listado de perfiles en caché.
   const { data: officials = [] } = useQuery({
-    queryKey: ['alert-recipients'],
-    queryFn: listAlertRecipients,
+    queryKey: ['users'],
+    queryFn: listUsers,
+    select: selectAlertRecipients,
   })
   const [open, setOpen] = useState(false)
   const [recipientUid, setRecipientUid] = useState('')
   const [requestId, setRequestId] = useState<string | null>(null)
+  const [requestTimedOut, setRequestTimedOut] = useState(false)
   const [holidays, setHolidays] = useState<string[]>([])
+  // Festivos tal como se cargaron del servidor: con ellos se sabe si hay cambios locales.
+  const [savedHolidays, setSavedHolidays] = useState<string[]>([])
   const [holiday, setHoliday] = useState('')
   const form = useForm<z.input<typeof deadlineSchema>, unknown, z.output<typeof deadlineSchema>>({
     resolver: zodResolver(deadlineSchema),
     defaultValues: { umbralProximoVencer: 3 },
   })
 
+  const dirty = form.formState.isDirty || holidays.join() !== savedHolidays.join()
+  const dirtyRef = useRef(dirty)
   useEffect(() => {
-    if (!data) return
+    dirtyRef.current = dirty
+  }, [dirty])
+
+  // Al recargar la configuración (p. ej. tras activar las alertas) no se pisan los
+  // cambios que el Administrador aún no ha guardado.
+  useEffect(() => {
+    if (!data || dirtyRef.current) return
     setHolidays(data.diasFestivos)
+    setSavedHolidays(data.diasFestivos)
     form.reset({ umbralProximoVencer: data.umbralProximoVencer })
   }, [data, form])
+
+  useEffect(() => {
+    if (!requestId) return
+    const timer = window.setTimeout(() => setRequestTimedOut(true), EMAIL_TEST_TIMEOUT_MS)
+    return () => window.clearTimeout(timer)
+  }, [requestId])
 
   const recipients =
     profile && !officials.some((item) => item.uid === profile.uid)
@@ -139,7 +171,8 @@ export function SettingsPage() {
     queryKey: ['email-test-request', requestId],
     queryFn: () => getEmailTestRequest(requestId as string),
     enabled: requestId !== null,
-    refetchInterval: (query) => (query.state.data?.estado === 'Pendiente' ? 3000 : false),
+    refetchInterval: (query) =>
+      query.state.data?.estado === 'Pendiente' && !requestTimedOut ? 3000 : false,
   })
   useEffect(() => {
     if (request?.estado === 'Enviado')
@@ -157,12 +190,7 @@ export function SettingsPage() {
 
   const refresh = () => client.invalidateQueries({ queryKey: ['business-configuration'] })
   const setService = useMutation({
-    mutationFn: (enabled: boolean) =>
-      saveBusinessConfiguration({
-        diasFestivos: data?.diasFestivos ?? [],
-        umbralProximoVencer: data?.umbralProximoVencer ?? 3,
-        alertasCorreoHabilitadas: enabled,
-      }),
+    mutationFn: saveEmailAlertsEnabled,
     onSuccess: refresh,
   })
   const saveDeadlineSettings = useMutation({
@@ -172,8 +200,11 @@ export function SettingsPage() {
         diasFestivos: holidays,
         alertasCorreoHabilitadas: data?.alertasCorreoHabilitadas ?? false,
       }),
-    onSuccess: async () => {
-      await refresh()
+    onSuccess: async (_, values) => {
+      form.reset(values)
+      setSavedHolidays(holidays)
+      dirtyRef.current = false
+      await Promise.all([refresh(), invalidateExpedientQueries(client)])
       toast({
         title: 'Configuración guardada',
         description: 'Los términos se recalculan al consultar cada expediente.',
@@ -183,7 +214,7 @@ export function SettingsPage() {
   const setReceiver = useMutation({
     mutationFn: ({ uid, enabled }: { uid: string; enabled: boolean }) =>
       setDeadlineEmailAlerts(uid, enabled),
-    onSuccess: () => client.invalidateQueries({ queryKey: ['alert-recipients'] }),
+    onSuccess: () => client.invalidateQueries({ queryKey: ['users'] }),
   })
   const sendTest = useMutation({
     mutationFn: async () => {
@@ -199,6 +230,7 @@ export function SettingsPage() {
       setOpen(false)
       setRecipientUid('')
       setRequestId(id)
+      setRequestTimedOut(false)
       toast({
         tone: 'info',
         title: 'Solicitud de prueba registrada',
@@ -208,7 +240,6 @@ export function SettingsPage() {
   })
 
   if (isLoading) return <LoadingState label="Cargando configuración…" />
-  const dirty = form.formState.isDirty || holidays.join() !== (data?.diasFestivos ?? []).join()
   const alertsEnabled = data?.alertasCorreoHabilitadas ?? false
 
   return (
@@ -364,7 +395,14 @@ export function SettingsPage() {
             </li>
           )}
         </ul>
-        <div className="mt-4 flex justify-end">
+        <div className="mt-4 flex flex-wrap items-center justify-end gap-3">
+          {request?.estado === 'Pendiente' && (
+            <p className="mr-auto text-sm text-muted-foreground" role="status">
+              {requestTimedOut
+                ? 'Sigue pendiente; revisa más tarde.'
+                : 'Esperando confirmación del correo de prueba…'}
+            </p>
+          )}
           <Button variant="outline" disabled={!recipients.length} onClick={() => setOpen(true)}>
             <Mail size={16} /> Enviar correo de prueba
           </Button>

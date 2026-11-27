@@ -1,6 +1,8 @@
 import { ChevronDown, type LucideIcon } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
+import { hasOpenDialog } from '@/components/ui/dialog-layers'
+import { focusFirstMenuItem, handleMenuKeyDown } from '@/components/ui/menu-keyboard'
 
 export interface MenuAction {
   label: string
@@ -14,13 +16,21 @@ export interface MenuAction {
 export function ActionMenu({ label, actions }: { label: string; actions: MenuAction[] }) {
   const [open, setOpen] = useState(false)
   const container = useRef<HTMLDivElement>(null)
+  const trigger = useRef<HTMLButtonElement>(null)
+  const menu = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     if (!open) return
+    focusFirstMenuItem(menu.current)
     const onPointerDown = (event: PointerEvent) => {
       if (!container.current?.contains(event.target as Node)) setOpen(false)
     }
-    const onKeyDown = (event: KeyboardEvent) => event.key === 'Escape' && setOpen(false)
+    const onKeyDown = (event: KeyboardEvent) => {
+      // Con una ventana modal encima, Escape es de ella, no del menú que quedó debajo.
+      if (event.key !== 'Escape' || hasOpenDialog()) return
+      setOpen(false)
+      trigger.current?.focus()
+    }
     document.addEventListener('pointerdown', onPointerDown)
     document.addEventListener('keydown', onKeyDown)
     return () => {
@@ -33,6 +43,7 @@ export function ActionMenu({ label, actions }: { label: string; actions: MenuAct
   return (
     <div ref={container} className="relative">
       <Button
+        ref={trigger}
         variant="outline"
         onClick={() => setOpen((value) => !value)}
         aria-expanded={open}
@@ -42,8 +53,11 @@ export function ActionMenu({ label, actions }: { label: string; actions: MenuAct
       </Button>
       {open && (
         <div
+          ref={menu}
           role="menu"
-          className="animate-fade-in absolute left-0 z-30 mt-2 w-80 rounded-xl border border-border bg-white p-1.5 shadow-xl shadow-slate-900/10"
+          aria-label={label}
+          onKeyDown={handleMenuKeyDown}
+          className="animate-fade-in absolute left-0 z-30 mt-2 w-80 max-w-[calc(100vw-2rem)] rounded-xl border border-border bg-white p-1.5 shadow-xl shadow-slate-900/10"
         >
           {actions.map((action) => (
             <button

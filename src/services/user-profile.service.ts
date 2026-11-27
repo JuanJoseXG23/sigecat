@@ -53,7 +53,8 @@ function setDirectoryEntry(batch: WriteBatch, profile: DirectoryEntry): void {
   )
 }
 
-function isAssignable(user: DirectoryEntry): boolean {
+/** Puede recibir expedientes: Funcionario o Coordinador activo. */
+export function isAssignable(user: DirectoryEntry): boolean {
   return user.activo && (user.rol === 'Funcionario' || user.rol === 'Coordinador')
 }
 
@@ -67,18 +68,9 @@ export async function listDirectory(): Promise<DirectoryEntry[]> {
   return snapshot.docs.map((item) => item.data() as DirectoryEntry).sort(byName)
 }
 
-export async function listAssignableOfficials(): Promise<DirectoryEntry[]> {
-  return (await listDirectory()).filter(isAssignable)
-}
-
 export async function listUsers(): Promise<UserProfile[]> {
   const snapshot = await getDocs(collection(firestore, USERS_COLLECTION))
   return snapshot.docs.map((item) => item.data() as UserProfile).sort(byName)
-}
-
-/** Perfiles completos de quienes pueden recibir alertas; solo para el Administrador. */
-export async function listAlertRecipients(): Promise<UserProfile[]> {
-  return (await listUsers()).filter(isAssignable)
 }
 
 export async function saveUserProfile(

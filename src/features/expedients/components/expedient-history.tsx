@@ -19,6 +19,7 @@ import { Input } from '@/components/ui/input'
 import { Select } from '@/components/ui/select'
 import { useUserLabels, type UserLabel } from '@/hooks/use-user-directory'
 import { downloadCsv } from '@/lib/csv'
+import { toDateKey } from '@/lib/expedient-deadline'
 import { formatDate, formatLongDate, formatTime } from '@/lib/format'
 import {
   categorizeHistoryAction,
@@ -95,7 +96,7 @@ export function ExpedientHistory({ entries, filingNumber, onAddNote }: Expedient
 
   const exportRows = () =>
     downloadCsv(
-      `historial-${filingNumber}-${new Date().toISOString().slice(0, 10)}.csv`,
+      `historial-${filingNumber}-${toDateKey(new Date())}.csv`,
       ['Fecha', 'Hora', 'Tipo', 'Acción', 'Usuario', 'Rol', 'Detalle'],
       visible.map(({ entry, category: type, user }) => [
         formatDate(entry.fecha, ''),

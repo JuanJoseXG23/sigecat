@@ -3,7 +3,9 @@ import { ChevronsLeft, ChevronsRight, LogOut, Menu, Search, X } from 'lucide-rea
 import { Suspense, useEffect, useRef, useState, type FormEvent } from 'react'
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { Avatar } from '@/components/ui/avatar'
+import { hasOpenDialog } from '@/components/ui/dialog-layers'
 import { LoadingState } from '@/components/ui/feedback'
+import { focusFirstMenuItem, handleMenuKeyDown } from '@/components/ui/menu-keyboard'
 import { useAuth } from '@/hooks/use-auth'
 import { initials } from '@/lib/format'
 import { cn } from '@/lib/utils'
@@ -148,13 +150,21 @@ function UserMenu() {
   const { profile, signOut } = useAuth()
   const [open, setOpen] = useState(false)
   const container = useRef<HTMLDivElement>(null)
+  const trigger = useRef<HTMLButtonElement>(null)
+  const menu = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     if (!open) return
+    focusFirstMenuItem(menu.current)
     const onPointerDown = (event: PointerEvent) => {
       if (!container.current?.contains(event.target as Node)) setOpen(false)
     }
-    const onKeyDown = (event: KeyboardEvent) => event.key === 'Escape' && setOpen(false)
+    const onKeyDown = (event: KeyboardEvent) => {
+      // Con una ventana modal encima, Escape es de ella.
+      if (event.key !== 'Escape' || hasOpenDialog()) return
+      setOpen(false)
+      trigger.current?.focus()
+    }
     document.addEventListener('pointerdown', onPointerDown)
     document.addEventListener('keydown', onKeyDown)
     return () => {
@@ -166,10 +176,12 @@ function UserMenu() {
   return (
     <div ref={container} className="relative shrink-0">
       <button
+        ref={trigger}
         type="button"
         onClick={() => setOpen((value) => !value)}
         aria-expanded={open}
         aria-haspopup="menu"
+        aria-label={`Menú de usuario: ${profile?.nombreCompleto ?? ''}`}
         className="flex items-center gap-3 rounded-xl p-1.5 text-left transition hover:bg-slate-100"
       >
         <div className="hidden text-right sm:block">
@@ -184,8 +196,11 @@ function UserMenu() {
       </button>
       {open && (
         <div
+          ref={menu}
           role="menu"
-          className="animate-fade-in absolute right-0 mt-2 w-72 rounded-xl border border-border bg-white p-2 shadow-xl shadow-slate-900/10"
+          aria-label="Menú de usuario"
+          onKeyDown={handleMenuKeyDown}
+          className="animate-fade-in absolute right-0 mt-2 w-72 max-w-[calc(100vw-2rem)] rounded-xl border border-border bg-white p-2 shadow-xl shadow-slate-900/10"
         >
           <div className="border-b border-border px-3 pb-3 pt-2">
             <p className="font-semibold text-slate-900">{profile?.nombreCompleto}</p>
@@ -214,6 +229,31 @@ export function MainLayout() {
   const [collapsed, setCollapsed] = useState(readCollapsed)
   const [mobileOpen, setMobileOpen] = useState(false)
   const currentItem = getNavigationItem(pathname)
+  const drawer = useRef<HTMLElement>(null)
+  const drawerButton = useRef<HTMLButtonElement>(null)
+  // Al cerrar con Escape o con la X el foco vuelve al botón; al navegar, se queda en la página.
+  const returnFocus = useRef(false)
+  const closeDrawer = () => {
+    returnFocus.current = true
+    setMobileOpen(false)
+  }
+
+  useEffect(() => {
+    if (mobileOpen) {
+      drawer.current?.querySelector<HTMLElement>('nav a')?.focus()
+      const onKeyDown = (event: KeyboardEvent) => {
+        if (event.key !== 'Escape' || hasOpenDialog()) return
+        returnFocus.current = true
+        setMobileOpen(false)
+      }
+      document.addEventListener('keydown', onKeyDown)
+      return () => document.removeEventListener('keydown', onKeyDown)
+    }
+    if (returnFocus.current) {
+      returnFocus.current = false
+      drawerButton.current?.focus()
+    }
+  }, [mobileOpen])
 
   const toggleCollapsed = () => {
     setCollapsed((value) => {
@@ -232,12 +272,14 @@ export function MainLayout() {
 
   return (
     <div className="min-h-screen">
-      <a
-        href="#contenido"
+      {/* Un botón y no un enlace #contenido: con el enrutador por hash, el ancla cambiaría la ruta. */}
+      <button
+        type="button"
+        onClick={() => document.getElementById('contenido')?.focus()}
         className="sr-only z-[90] rounded-md bg-primary px-4 py-2 text-white focus:not-sr-only focus:fixed focus:left-4 focus:top-4"
       >
         Saltar al contenido
-      </a>
+      </button>
       <aside
         className={cn(
           'fixed inset-y-0 left-0 z-30 hidden flex-col bg-sidebar transition-[width] duration-200 lg:flex',
@@ -272,9 +314,11 @@ export function MainLayout() {
             'fixed inset-0 z-40 bg-slate-950/45 transition-opacity duration-200',
             mobileOpen ? 'opacity-100' : 'opacity-0',
           )}
-          onClick={() => setMobileOpen(false)}
+          onClick={closeDrawer}
         />
         <aside
+          ref={drawer}
+          aria-label="Navegación"
           className={cn(
             'fixed inset-y-0 left-0 z-50 flex w-72 flex-col bg-sidebar shadow-xl transition-transform duration-200',
             mobileOpen ? 'translate-x-0' : '-translate-x-full',
@@ -286,7 +330,7 @@ export function MainLayout() {
             <button
               type="button"
               className="grid size-9 place-items-center rounded-lg text-white/70 hover:bg-white/10 hover:text-white"
-              onClick={() => setMobileOpen(false)}
+              onClick={closeDrawer}
               aria-label="Cerrar navegación"
             >
               <X size={18} />
@@ -307,6 +351,7 @@ export function MainLayout() {
           className="sticky top-0 z-20 flex h-16 items-center gap-4 border-b border-border bg-white/90 px-4 backdrop-blur-md sm:px-6 lg:px-8"
         >
           <button
+            ref={drawerButton}
             type="button"
             className="grid size-9 place-items-center rounded-lg text-slate-600 hover:bg-slate-100 lg:hidden"
             onClick={() => setMobileOpen(true)}
@@ -323,7 +368,11 @@ export function MainLayout() {
             <UserMenu />
           </div>
         </header>
-        <main id="contenido" className="px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
+        <main
+          id="contenido"
+          tabIndex={-1}
+          className="px-4 py-6 focus:outline-none sm:px-6 lg:px-8 lg:py-8"
+        >
           <Suspense fallback={<LoadingState />}>
             <div key={pathname} className="animate-fade-up">
               <Outlet />

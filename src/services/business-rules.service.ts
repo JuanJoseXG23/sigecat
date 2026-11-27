@@ -40,6 +40,19 @@ export async function saveBusinessConfiguration(
   cachedConfiguration = null
 }
 
+/**
+ * Activa o desactiva el servicio de alertas sin tocar festivos ni umbral, para no pisar
+ * cambios que el Administrador tenga sin guardar en esos campos.
+ */
+export async function saveEmailAlertsEnabled(enabled: boolean): Promise<void> {
+  await setDoc(
+    doc(firestore, 'configuracion', 'reglasNegocio'),
+    { alertasCorreoHabilitadas: enabled, fechaActualizacion: serverTimestamp() },
+    { merge: true },
+  )
+  cachedConfiguration = null
+}
+
 async function readBusinessConfiguration(): Promise<Required<BusinessConfiguration>> {
   const snapshot = await getDoc(doc(firestore, 'configuracion', 'reglasNegocio'))
   const data = snapshot.data() as BusinessConfiguration | undefined

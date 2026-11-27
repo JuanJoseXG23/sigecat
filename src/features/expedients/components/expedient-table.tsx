@@ -1,8 +1,8 @@
 import { ChevronLeft, ChevronRight, Users } from 'lucide-react'
-import { useState, type MouseEvent, type ReactNode } from 'react'
+import { useRef, useState, type MouseEvent, type ReactNode } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { Button } from '@/components/ui/button'
-import { Skeleton, TableSkeleton } from '@/components/ui/feedback'
+import { ErrorAlert, Skeleton, TableSkeleton } from '@/components/ui/feedback'
 import {
   CorrespondenceBadge,
   DeadlineCell,
@@ -19,9 +19,15 @@ interface ExpedientTableProps {
   rows: Expedient[]
   isLoading?: boolean
   isError?: boolean
+  /** Error de la consulta, para explicar la causa; con `onRetry` se ofrece reintentar. */
+  error?: unknown
+  onRetry?: () => void
   empty: ReactNode
   /** Botones por fila (editar, archivar…). */
   actions?: (item: Expedient) => ReactNode
+  /** Página controlada desde fuera (p. ej. la URL); sin ella la tabla guarda la suya. */
+  page?: number
+  onPageChange?: (page: number) => void
 }
 
 function responsibleOf(item: Expedient): string | undefined {
@@ -52,9 +58,27 @@ function Responsible({ name }: { name?: string }) {
   )
 }
 
-export function ExpedientTable({ rows, isLoading, isError, empty, actions }: ExpedientTableProps) {
+export function ExpedientTable({
+  rows,
+  isLoading,
+  isError,
+  error,
+  onRetry,
+  empty,
+  actions,
+  page: controlledPage,
+  onPageChange,
+}: ExpedientTableProps) {
   const navigate = useNavigate()
-  const [page, setPage] = useState(1)
+  const shell = useRef<HTMLDivElement>(null)
+  const [localPage, setLocalPage] = useState(1)
+  const page = controlledPage ?? localPage
+  const setPage = (value: number) => {
+    if (onPageChange) onPageChange(value)
+    else setLocalPage(value)
+    // Al cambiar de página se vuelve al inicio de la tabla, no al final de la anterior.
+    shell.current?.scrollIntoView({ block: 'start' })
+  }
   const totalPages = Math.max(1, Math.ceil(rows.length / PAGE_SIZE))
   const currentPage = Math.min(page, totalPages)
   const visible = rows.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE)
@@ -62,13 +86,15 @@ export function ExpedientTable({ rows, isLoading, isError, empty, actions }: Exp
 
   if (isError)
     return (
-      <div className="table-shell px-5 py-12 text-center text-sm text-destructive">
-        No fue posible cargar los expedientes. Revisa tu conexión e intenta de nuevo.
-      </div>
+      <ErrorAlert
+        error={error ?? true}
+        fallback="No fue posible cargar los expedientes. Revisa tu conexión e intenta de nuevo."
+        onRetry={onRetry}
+      />
     )
 
   return (
-    <div className="table-shell">
+    <div ref={shell} className="table-shell scroll-mt-4">
       {/* Escritorio: tabla */}
       <div className="relative hidden overflow-x-auto md:block">
         <table className="data-table min-w-[760px]">
@@ -172,6 +198,9 @@ export function ExpedientTable({ rows, isLoading, isError, empty, actions }: Exp
                   </p>
                 </Link>
                 <PriorityBadge priority={item.prioridad} />
+              </div>
+              <div className="mt-2 text-sm">
+                <Responsible name={responsibleOf(item)} />
               </div>
               <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
                 <StatusBadge status={item.estado} />

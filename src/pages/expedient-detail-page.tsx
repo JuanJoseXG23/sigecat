@@ -11,13 +11,13 @@ import {
   Pencil,
   StickyNote,
 } from 'lucide-react'
-import { useMemo, useState } from 'react'
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { Badge } from '@/components/ui/badge'
 import { ActionMenu } from '@/components/ui/action-menu'
 import { Button } from '@/components/ui/button'
 import { buttonVariants } from '@/components/ui/button-variants'
-import { Alert, EmptyState, LoadingState } from '@/components/ui/feedback'
+import { Alert, EmptyState, ErrorAlert, LoadingState } from '@/components/ui/feedback'
 import { useToast } from '@/components/ui/toast-context'
 import { ActuationDialog } from '@/features/expedients/components/actuation-dialog'
 import {
@@ -47,12 +47,19 @@ import { getDependencyName, getExpedientDependency } from '@/lib/dependencies'
 import { hasReplacedEntryFiling, suggestEntryFiling } from '@/lib/entry-filing'
 import { canAddNote } from '@/lib/expedient-notes'
 import { getFlow, getStepDefinition, type Actuation } from '@/lib/expedient-workflow'
+import { getErrorCode } from '@/lib/firebase-errors'
 import { describeRemainingDays, formatDate, formatLongDate } from '@/lib/format'
 import { getLateRegistrationScope, type LateRegistrationPlan } from '@/lib/late-registration'
 import { canAskAboutExpedients, canCorrectRecords, canManageExpedient } from '@/lib/permissions'
 import { cn } from '@/lib/utils'
 import { listExpedientFilings, type FilingRecord } from '@/services/filing.service'
-import { getClosingDate, isFinalizedExpedient, type WorkflowDocument } from '@/types/expedient'
+import {
+  getClosingDate,
+  isFinalizedExpedient,
+  type Expedient,
+  type WorkflowDocument,
+} from '@/types/expedient'
+import type { UserProfile } from '@/types/user'
 
 const tabs = [
   { id: 'resumen', label: 'Resumen' },
@@ -61,6 +68,16 @@ const tabs = [
   { id: 'asistente', label: 'Asistente IA' },
 ] as const
 type Tab = (typeof tabs)[number]['id']
+
+/** Puede subir actuaciones ya radicadas fuera de la aplicación (registro tardío). */
+function canRegisterLateFor(profile: UserProfile | null, item: Expedient): boolean {
+  return (
+    !isFinalizedExpedient(item) &&
+    canManageExpedient(profile, item) &&
+    Boolean(item.fechaLimite) &&
+    Boolean(getLateRegistrationScope(item.estado))
+  )
+}
 
 function describeActuation(actuation: Actuation): { title: string; description?: string } {
   if (actuation.kind === 'assign')
@@ -103,19 +120,29 @@ function describeLateRegistration(plan: LateRegistrationPlan): {
 export function ExpedientDetailPage() {
   const { id } = useParams()
   const navigate = useNavigate()
+  const location = useLocation()
   const toast = useToast()
   const [params, setParams] = useSearchParams()
   const { profile } = useAuth()
-  const { data: item, isLoading } = useExpedientDetail(id)
-  const { data: history = [] } = useExpedientHistory(id)
-  const { data: filings = [] } = useQuery({
+  const { data: item, isLoading, error, refetch } = useExpedientDetail(id)
+  const {
+    data: history = [],
+    error: historyError,
+    refetch: refetchHistory,
+  } = useExpedientHistory(id)
+  const {
+    data: filings = [],
+    error: filingsError,
+    refetch: refetchFilings,
+  } = useQuery({
     queryKey: ['filings', id],
     queryFn: () => listExpedientFilings(id!),
     enabled: Boolean(id),
   })
   const [dialog, setDialog] = useState<
     'actuation' | 'extension' | 'edit' | 'late' | 'inquiry' | 'support' | 'note' | 'transfer' | null
-  >(params.get('registro') === 'tardio' ? 'late' : null)
+  >(null)
+  const tabRefs = useRef<Partial<Record<Tab, HTMLButtonElement | null>>>({})
   const [editingFiling, setEditingFiling] = useState<FilingRecord | null>(null)
   const [editingDocument, setEditingDocument] = useState<WorkflowDocument | null>(null)
   const associatedFilings = useMemo(
@@ -128,7 +155,59 @@ export function ExpedientDetailPage() {
   const tabParam = params.get('tab')
   const tab: Tab = tabs.some((entry) => entry.id === tabParam) ? (tabParam as Tab) : 'resumen'
 
+  // ?registro=tardio (enlace desde la bandeja) abre el registro tardío solo si aplica, y el
+  // parámetro se quita para que recargar o volver no lo abra otra vez.
+  const lateRequested = params.get('registro') === 'tardio'
+  useEffect(() => {
+    if (!lateRequested || !item) return
+    if (canRegisterLateFor(profile, item)) setDialog('late')
+    setParams(
+      (current) => {
+        const next = new URLSearchParams(current)
+        next.delete('registro')
+        return next
+      },
+      { replace: true },
+    )
+  }, [item, lateRequested, profile, setParams])
+
+  const selectTab = (next: Tab) =>
+    setParams(
+      (current) => {
+        const updated = new URLSearchParams(current)
+        updated.set('tab', next)
+        return updated
+      },
+      { replace: true },
+    )
+  const onTabKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
+    const index = tabs.findIndex((entry) => entry.id === tab)
+    const target =
+      event.key === 'ArrowRight'
+        ? (index + 1) % tabs.length
+        : event.key === 'ArrowLeft'
+          ? (index - 1 + tabs.length) % tabs.length
+          : event.key === 'Home'
+            ? 0
+            : event.key === 'End'
+              ? tabs.length - 1
+              : undefined
+    if (target === undefined) return
+    event.preventDefault()
+    const next = tabs[target].id
+    selectTab(next)
+    tabRefs.current[next]?.focus()
+  }
+
   if (isLoading) return <LoadingState label="Cargando expediente…" />
+  if (error && getErrorCode(error) !== 'permission-denied')
+    return (
+      <ErrorAlert
+        error={error}
+        fallback="No fue posible cargar el expediente."
+        onRetry={() => void refetch()}
+      />
+    )
   if (!item)
     return (
       <EmptyState
@@ -151,8 +230,7 @@ export function ExpedientDetailPage() {
   const currentIndex = flow.indexOf(item.estado)
   const step = getStepDefinition(item.estado)
   const canExtend = canManage && Boolean(item.fechaLimite) && (item.diasRestantes ?? 0) >= 0
-  const canRegisterLate =
-    canManage && Boolean(item.fechaLimite) && Boolean(getLateRegistrationScope(item.estado))
+  const canRegisterLate = canRegisterLateFor(profile, item)
   const canNote = canAddNote(profile, item)
   const canAsk = !finalized && canAskAboutExpedients(profile) && Boolean(item.funcionarioAsignado)
   const entryFilingReplaced = hasReplacedEntryFiling(item)
@@ -164,7 +242,8 @@ export function ExpedientDetailPage() {
     asistente: undefined,
   }
 
-  const goBack = () => (window.history.length > 1 ? navigate(-1) : navigate('/'))
+  // Si se entró directo (enlace o pestaña nueva) no hay a dónde volver dentro de la aplicación.
+  const goBack = () => (location.key !== 'default' ? navigate(-1) : navigate('/expedientes'))
 
   return (
     <section className="mx-auto max-w-[1400px] space-y-5">
@@ -384,10 +463,17 @@ export function ExpedientDetailPage() {
         {tabs.map((entry) => (
           <button
             key={entry.id}
+            ref={(element) => {
+              tabRefs.current[entry.id] = element
+            }}
             type="button"
             role="tab"
+            id={`tab-${entry.id}`}
+            aria-controls={`panel-${entry.id}`}
             aria-selected={tab === entry.id}
-            onClick={() => setParams({ tab: entry.id }, { replace: true })}
+            tabIndex={tab === entry.id ? 0 : -1}
+            onClick={() => selectTab(entry.id)}
+            onKeyDown={onTabKeyDown}
             className={cn(
               '-mb-px flex items-center gap-2 whitespace-nowrap border-b-2 px-4 py-3 text-sm font-medium transition',
               tab === entry.id
@@ -410,7 +496,27 @@ export function ExpedientDetailPage() {
         ))}
       </div>
 
-      <div role="tabpanel">
+      <div
+        role="tabpanel"
+        id={`panel-${tab}`}
+        aria-labelledby={`tab-${tab}`}
+        tabIndex={0}
+        className="space-y-4 focus-visible:outline-none"
+      >
+        {tab === 'resumen' && (
+          <ErrorAlert
+            error={filingsError}
+            fallback="No fue posible cargar los radicados del expediente."
+            onRetry={() => void refetchFilings()}
+          />
+        )}
+        {tab === 'historial' && (
+          <ErrorAlert
+            error={historyError}
+            fallback="No fue posible cargar el historial."
+            onRetry={() => void refetchHistory()}
+          />
+        )}
         {tab === 'resumen' && (
           <ExpedientSummary
             expedient={item}
@@ -501,7 +607,7 @@ export function ExpedientDetailPage() {
           onClose={() => setDialog(null)}
           onCompleted={() => {
             setDialog(null)
-            setParams({ tab: 'historial' }, { replace: true })
+            selectTab('historial')
             toast({ title: 'Nota agregada', description: 'Quedó en el historial.' })
           }}
         />

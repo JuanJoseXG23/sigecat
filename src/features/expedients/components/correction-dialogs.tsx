@@ -7,7 +7,7 @@ import { Field } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { useToast } from '@/components/ui/toast-context'
 import { ExpedientForm } from '@/features/expedients/components/expedient-form'
-import { EXPEDIENT_QUERIES } from '@/features/expedients/expedient-queries'
+import { invalidateExpedientQueries } from '@/features/expedients/expedient-queries'
 import { useAuth } from '@/hooks/use-auth'
 import { toDateKey } from '@/lib/expedient-deadline'
 import { isSupervisor } from '@/lib/permissions'
@@ -21,8 +21,7 @@ import type { Expedient, WorkflowDocument } from '@/types/expedient'
 
 function useRefreshExpedients() {
   const client = useQueryClient()
-  return () =>
-    Promise.all(EXPEDIENT_QUERIES.map((key) => client.invalidateQueries({ queryKey: [key] })))
+  return () => invalidateExpedientQueries(client)
 }
 
 /** Corrige número y fecha de un radicado de salida, traslado o ampliación. */

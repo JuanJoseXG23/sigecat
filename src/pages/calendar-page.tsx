@@ -20,6 +20,7 @@ import { PageHeader } from '@/components/ui/page-header'
 import { Select } from '@/components/ui/select'
 import { ReminderDialog } from '@/features/calendar/reminder-dialog'
 import { useAuth } from '@/hooks/use-auth'
+import { useUserDirectory } from '@/hooks/use-user-directory'
 import { useTasks } from '@/hooks/use-tasks'
 import {
   DEADLINE_TONE_LABELS,
@@ -40,7 +41,6 @@ import {
   listRemindersFor,
   setReminderDone,
 } from '@/services/reminder.service'
-import { listDirectory } from '@/services/user-profile.service'
 import type { Expedient } from '@/types/expedient'
 import type { Reminder } from '@/types/reminder'
 import type { AgendaTask } from '@/types/task'
@@ -120,11 +120,7 @@ export function CalendarPage() {
 
   const grid = getMonthGrid(month.year, month.month)
   const range = getGridRange(month.year, month.month)
-  const { data: directory = [] } = useQuery({
-    queryKey: ['user-directory'],
-    queryFn: listDirectory,
-    enabled: supervisor,
-  })
+  const { data: directory = [] } = useUserDirectory(undefined, supervisor)
   const deadlines = useQuery({
     queryKey: ['calendar-deadlines', personUid, month.year, month.month],
     queryFn: () => listDeadlinesInRange(personUid, range.start, range.end),
@@ -171,11 +167,14 @@ export function CalendarPage() {
     },
   })
 
-  const moveMonth = (step: number) =>
-    setMonth(({ year, month: current }) => {
-      const date = new Date(year, current + step, 1)
-      return { year: date.getFullYear(), month: date.getMonth() }
-    })
+  // El día elegido acompaña al mes: el 1 del mes nuevo, u hoy si se vuelve al mes actual.
+  const moveMonth = (step: number) => {
+    const date = new Date(month.year, month.month + step, 1)
+    const now = new Date()
+    const isCurrent = date.getFullYear() === now.getFullYear() && date.getMonth() === now.getMonth()
+    setMonth({ year: date.getFullYear(), month: date.getMonth() })
+    setSelected(isCurrent ? today : toDateKey(date))
+  }
   const goToday = () => {
     const now = new Date()
     setMonth({ year: now.getFullYear(), month: now.getMonth() })

@@ -1,7 +1,7 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Archive, FilePlus2, FolderOpen, Pencil, Search, X } from 'lucide-react'
-import { useMemo, useState } from 'react'
-import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { useCallback, useMemo, useState } from 'react'
+import { Link, useNavigate } from 'react-router-dom'
 import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { Dialog } from '@/components/ui/dialog'
@@ -16,12 +16,15 @@ import { CorrespondenceFilter } from '@/features/expedients/components/correspon
 import { DependencyFilter } from '@/features/expedients/components/dependency-filter'
 import { ExpedientForm } from '@/features/expedients/components/expedient-form'
 import { ExpedientTable } from '@/features/expedients/components/expedient-table'
+import { StatusFilter } from '@/features/expedients/components/status-filter'
 import { byUrgency, matchesExpedientSearch } from '@/features/expedients/expedient-filters'
 import { useAuth } from '@/hooks/use-auth'
 import { useAssignableOfficials } from '@/hooks/use-assignable-officials'
 import { useExpedients } from '@/hooks/use-expedients'
-import { matchesCorrespondence, type CorrespondenceClass } from '@/lib/correspondence'
-import { matchesDependency } from '@/lib/dependencies'
+import { oneOf, useUrlFilters } from '@/hooks/use-url-filters'
+import { CORRESPONDENCE_CLASSES, matchesCorrespondence } from '@/lib/correspondence'
+import { DEPENDENCIES, matchesDependency } from '@/lib/dependencies'
+import { ALL_YEARS } from '@/lib/periods'
 import { canManageExpedient, isSupervisor } from '@/lib/permissions'
 import { archiveExpedient, createExpedient, updateExpedient } from '@/services/expedient.service'
 import { invalidateExpedientQueries } from '@/features/expedients/expedient-queries'
@@ -33,13 +36,25 @@ export function ExpedientsPage() {
   const navigate = useNavigate()
   const toast = useToast()
   const queryClient = useQueryClient()
-  const [params, setParams] = useSearchParams()
-  const { data: expedients = [], isLoading, isError } = useExpedients()
+  const { params, update: updateParams, setFilters, page, setPage } = useUrlFilters()
+  const {
+    data: expedients = [],
+    isLoading,
+    isError,
+    error: expedientsError,
+    refetch,
+  } = useExpedients()
   const { data: officials = [] } = useAssignableOfficials()
-  const [status, setStatus] = useState('')
-  const [priority, setPriority] = useState('')
-  const [dependency, setDependency] = useState('')
-  const [correspondence, setCorrespondence] = useState<'' | CorrespondenceClass>('')
+  // Los filtros viven en la URL: se conservan al volver de un expediente o al recargar.
+  const status = oneOf(params.get('estado'), EXPEDIENT_STATUSES)
+  const priority = oneOf(params.get('prioridad'), EXPEDIENT_PRIORITIES)
+  const dependency = oneOf(
+    params.get('area'),
+    DEPENDENCIES.map((item) => item.id),
+  )
+  const correspondence = oneOf(params.get('correspondencia'), CORRESPONDENCE_CLASSES)
+  const [formDirty, setFormDirty] = useState(false)
+  const handleDirtyChange = useCallback((dirty: boolean) => setFormDirty(dirty), [])
   const [editing, setEditing] = useState<Expedient | undefined>()
   const [archiving, setArchiving] = useState<Expedient | undefined>()
   const [archiveReason, setArchiveReason] = useState('')
@@ -50,18 +65,11 @@ export function ExpedientsPage() {
   const creating = params.get('nuevo') === '1' && canCreate
   const formOpen = creating || Boolean(editing)
 
-  const updateParams = (changes: Record<string, string | null>) => {
-    const next = new URLSearchParams(params)
-    for (const [key, value] of Object.entries(changes)) {
-      if (value) next.set(key, value)
-      else next.delete(key)
-    }
-    setParams(next, { replace: true })
-  }
-
   const refresh = () => invalidateExpedientQueries(queryClient)
 
   const closeForm = () => {
+    saveMutation.reset()
+    setFormDirty(false)
     setEditing(undefined)
     if (creating) updateParams({ nuevo: null })
   }
@@ -99,14 +107,23 @@ export function ExpedientsPage() {
     mutationFn: (item: Expedient) => archiveExpedient(item.id, user!.uid, archiveReason.trim()),
     onSuccess: async (_, item) => {
       await refresh()
-      setArchiving(undefined)
-      setArchiveReason('')
+      closeArchive()
       toast({
         title: `Expediente ${item.numeroRadicado} archivado`,
         description: 'Lo encuentras en el Histórico.',
       })
     },
   })
+
+  const openArchive = (item: Expedient) => {
+    archiveMutation.reset()
+    setArchiving(item)
+  }
+  const closeArchive = () => {
+    archiveMutation.reset()
+    setArchiving(undefined)
+    setArchiveReason('')
+  }
 
   const rows = useMemo(
     () =>
@@ -139,42 +156,36 @@ export function ExpedientsPage() {
         }
       />
 
-      <ErrorAlert error={archiveMutation.error} fallback="No fue posible archivar el expediente." />
-
       <div className="flex flex-col gap-3 rounded-xl border border-border bg-card p-3 shadow-sm md:flex-row">
         <div className="relative flex-1">
           <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-slate-400" />
           <Input
             value={search}
-            onChange={(event) => updateParams({ q: event.target.value || null })}
+            onChange={(event) => setFilters({ q: event.target.value || null })}
             className="pl-9"
-            placeholder="Radicado, solicitante, documento, número predial, matrícula o asunto"
+            placeholder="Buscar en trámite: radicado, solicitante, documento, predio, matrícula o asunto"
             aria-label="Buscar expedientes"
           />
         </div>
-        <DependencyFilter className="md:w-48" value={dependency} onChange={setDependency} />
+        <DependencyFilter
+          className="md:w-48"
+          value={dependency}
+          onChange={(value) => setFilters({ area: value })}
+        />
         <CorrespondenceFilter
           className="md:w-52"
           value={correspondence}
-          onChange={setCorrespondence}
+          onChange={(value) => setFilters({ correspondencia: value })}
         />
-        <Select
+        <StatusFilter
           className="md:w-56"
           value={status}
-          onChange={(event) => setStatus(event.target.value)}
-          aria-label="Estado"
-        >
-          <option value="">Todos los estados</option>
-          {EXPEDIENT_STATUSES.slice(0, EXPEDIENT_STATUSES.indexOf('Archivo (Finalizado)')).map(
-            (item) => (
-              <option key={item}>{item}</option>
-            ),
-          )}
-        </Select>
+          onChange={(value) => setFilters({ estado: value })}
+        />
         <Select
           className="md:w-44"
           value={priority}
-          onChange={(event) => setPriority(event.target.value)}
+          onChange={(event) => setFilters({ prioridad: event.target.value })}
           aria-label="Prioridad"
         >
           <option value="">Toda prioridad</option>
@@ -185,13 +196,15 @@ export function ExpedientsPage() {
         {hasFilters && (
           <Button
             variant="ghost"
-            onClick={() => {
-              updateParams({ q: null })
-              setDependency('')
-              setCorrespondence('')
-              setStatus('')
-              setPriority('')
-            }}
+            onClick={() =>
+              setFilters({
+                q: null,
+                area: null,
+                correspondencia: null,
+                estado: null,
+                prioridad: null,
+              })
+            }
           >
             <X size={16} /> Limpiar
           </Button>
@@ -199,10 +212,13 @@ export function ExpedientsPage() {
       </div>
 
       <ExpedientTable
-        key={`${search}|${dependency}|${correspondence}|${status}|${priority}`}
         rows={rows}
         isLoading={isLoading}
         isError={isError}
+        error={expedientsError}
+        onRetry={() => void refetch()}
+        page={page}
+        onPageChange={setPage}
         empty={
           hasFilters ? (
             <EmptyState
@@ -211,7 +227,14 @@ export function ExpedientsPage() {
               description={
                 <>
                   Si el expediente ya fue cerrado, búscalo en{' '}
-                  <Link to="/historico" className="link">
+                  <Link
+                    to={
+                      search
+                        ? `/historico?${new URLSearchParams({ q: search, anio: ALL_YEARS })}`
+                        : '/historico'
+                    }
+                    className="link"
+                  >
                     el Histórico
                   </Link>
                   .
@@ -250,7 +273,7 @@ export function ExpedientsPage() {
               <Button
                 variant="ghost-destructive"
                 size="icon"
-                onClick={() => setArchiving(item)}
+                onClick={() => openArchive(item)}
                 aria-label={`Archivar ${item.numeroRadicado}`}
                 title="Archivar fuera del flujo"
               >
@@ -264,6 +287,7 @@ export function ExpedientsPage() {
       <Dialog
         open={formOpen}
         onClose={closeForm}
+        dirty={formDirty}
         size="xl"
         busy={saveMutation.isPending}
         kicker={editing ? `Radicado ${editing.numeroRadicado}` : 'Ventanilla de radicación'}
@@ -276,6 +300,7 @@ export function ExpedientsPage() {
           canEditEntryFiling={isSupervisor(profile)}
           isSaving={saveMutation.isPending}
           onCancel={closeForm}
+          onDirtyChange={handleDirtyChange}
           onSubmit={async (values) => {
             await saveMutation.mutateAsync(values).catch(() => undefined)
           }}
@@ -289,10 +314,8 @@ export function ExpedientsPage() {
         tone="destructive"
         pending={archiveMutation.isPending}
         disabled={!archiveReason.trim()}
-        onCancel={() => {
-          setArchiving(undefined)
-          setArchiveReason('')
-        }}
+        error={archiveMutation.error}
+        onCancel={closeArchive}
         onConfirm={() => archiving && archiveMutation.mutate(archiving)}
       >
         <p>

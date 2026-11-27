@@ -63,7 +63,7 @@ function Attachment({ value }: { value: string }) {
 export function AgendaPage() {
   const { user, profile } = useAuth()
   const client = useQueryClient()
-  const { data = [] } = useTasks(user?.uid)
+  const { data = [], error: tasksError, refetch: refetchTasks } = useTasks(user?.uid)
   const { data: expedients = [] } = useWorkTray(profile?.rol, user?.uid)
   const [open, setOpen] = useState(false)
   const [title, setTitle] = useState('')
@@ -78,6 +78,7 @@ export function AgendaPage() {
   const [deleting, setDeleting] = useState<AgendaTask | null>(null)
   const refresh = () => client.invalidateQueries({ queryKey: ['tasks', user?.uid] })
   const close = () => {
+    create.reset()
     setOpen(false)
     setTitle('')
     setDescription('')
@@ -99,6 +100,10 @@ export function AgendaPage() {
     setLinkError('')
   }
   const linkedExpedient = expedients.find((item) => item.id === expedientId)
+  const askDelete = (task: AgendaTask | null) => {
+    remove.reset()
+    setDeleting(task)
+  }
   const create = useMutation({
     mutationFn: () =>
       createTask({
@@ -139,15 +144,22 @@ export function AgendaPage() {
         title="Mi agenda"
         description="Tus tareas personales. Arrástralas entre columnas o usa las flechas de cada tarjeta."
         actions={
-          <Button onClick={() => setOpen(true)}>
+          <Button
+            onClick={() => {
+              create.reset()
+              setOpen(true)
+            }}
+          >
             <Plus size={17} /> Nueva tarea
           </Button>
         }
       />
       <ErrorAlert
-        error={move.error ?? remove.error}
-        fallback="No fue posible actualizar la tarea."
+        error={tasksError}
+        fallback="No fue posible cargar tus tareas."
+        onRetry={() => void refetchTasks()}
       />
+      <ErrorAlert error={move.error} fallback="No fue posible actualizar la tarea." />
 
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
         {TASK_STATUSES.map((status, columnIndex) => {
@@ -163,11 +175,18 @@ export function AgendaPage() {
                 event.preventDefault()
                 setDragOver(status)
               }}
-              onDragLeave={() => setDragOver(null)}
+              onDragLeave={(event) => {
+                // Pasar sobre una tarjeta de la misma columna también dispara dragleave.
+                const next = event.relatedTarget
+                if (next instanceof Node && event.currentTarget.contains(next)) return
+                setDragOver(null)
+              }}
               onDrop={(event) => {
                 setDragOver(null)
                 const id = event.dataTransfer.getData('text/task')
-                if (id) move.mutate({ id, status })
+                const task = data.find((item) => item.id === id)
+                // Soltarla en su misma columna no cambia nada: no se escribe.
+                if (task && task.estado !== status) move.mutate({ id, status })
               }}
             >
               <h2 className="mb-3 flex items-center gap-2 px-1 text-sm font-semibold text-slate-800">
@@ -253,7 +272,7 @@ export function AgendaPage() {
                         variant="ghost-destructive"
                         size="icon"
                         className="size-7"
-                        onClick={() => setDeleting(task)}
+                        onClick={() => askDelete(task)}
                         aria-label={`Eliminar ${task.titulo}`}
                       >
                         <Trash2 size={14} />
@@ -376,7 +395,8 @@ export function AgendaPage() {
         confirmLabel="Eliminar"
         tone="destructive"
         pending={remove.isPending}
-        onCancel={() => setDeleting(null)}
+        error={remove.error}
+        onCancel={() => askDelete(null)}
         onConfirm={() => deleting && remove.mutate(deleting.id)}
       >
         ¿Eliminar la tarea “{deleting?.titulo}”? Esta acción no se puede deshacer.

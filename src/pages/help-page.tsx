@@ -164,7 +164,8 @@ export function HelpPage() {
           <p>
             El expediente se cierra como <b>Transferido</b>, pasa al Histórico y queda la constancia
             de a dónde fue y cuándo. No cuenta como respondido. Si en cambio debes trasladar y
-            después responder al ciudadano, usa <b>Continuar → Traslado por competencia</b>.
+            después responder al ciudadano, usa <b>Definir actuación → Trasladar por competencia</b>
+            .
           </p>
         </Section>
 

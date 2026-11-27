@@ -1,6 +1,11 @@
-import { useQuery } from '@tanstack/react-query'
-import { listAssignableOfficials } from '@/services/user-profile.service'
+import { useUserDirectory } from '@/hooks/use-user-directory'
+import { isAssignable, type DirectoryEntry } from '@/services/user-profile.service'
 
+function selectAssignable(entries: DirectoryEntry[]): DirectoryEntry[] {
+  return entries.filter(isAssignable)
+}
+
+/** Funcionarios y Coordinadores activos, sacados del mismo directorio en caché. */
 export function useAssignableOfficials() {
-  return useQuery({ queryKey: ['assignable-officials'], queryFn: listAssignableOfficials })
+  return useUserDirectory(selectAssignable)
 }

@@ -8,6 +8,7 @@ import { Alert } from '@/components/ui/feedback'
 import { Field } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { useAuth } from '@/hooks/use-auth'
+import { describeError } from '@/lib/firebase-errors'
 
 const loginSchema = z.object({
   email: z.string().email('Ingresa un correo electrónico válido'),
@@ -32,7 +33,7 @@ export function LoginPage() {
     try {
       await signInWithCredentials(values)
     } catch (error) {
-      setSubmitError(error instanceof Error ? error.message : 'No fue posible iniciar sesión.')
+      setSubmitError(describeError(error, 'No fue posible iniciar sesión.'))
     }
   }
 

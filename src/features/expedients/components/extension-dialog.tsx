@@ -1,4 +1,4 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { CalendarPlus, FolderOpen, Scale } from 'lucide-react'
 import { useState } from 'react'
 import { DEFAULT_ONEDRIVE_FOLDER } from '@/components/one-drive-document-selector'
@@ -8,10 +8,9 @@ import { Alert, ErrorAlert } from '@/components/ui/feedback'
 import { Field } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
-import { EXPEDIENT_QUERIES } from '@/features/expedients/expedient-queries'
+import { invalidateExpedientQueries } from '@/features/expedients/expedient-queries'
 import { useAuth } from '@/hooks/use-auth'
 import { useBusinessConfiguration } from '@/hooks/use-business-configuration'
-import { useProcedureTypes } from '@/hooks/use-procedure-types'
 import {
   EMPTY_EXTENSION_INPUT,
   getAvailableExtensionDays,
@@ -25,6 +24,7 @@ import { toDateKey } from '@/lib/expedient-deadline'
 import { formatDate, formatLongDate } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { extendExpedientDeadline } from '@/services/expedient.service'
+import { getProcedureType } from '@/services/procedure-type.service'
 import type { Expedient } from '@/types/expedient'
 
 interface ExtensionDialogProps {
@@ -37,18 +37,25 @@ export function ExtensionDialog({ expedient, onClose, onCompleted }: ExtensionDi
   const { user, profile } = useAuth()
   const client = useQueryClient()
   const { data: configuration } = useBusinessConfiguration()
-  const { data: procedureTypes = [] } = useProcedureTypes()
-  const [values, setValues] = useState<ExtensionInput>({
+  // Solo los expedientes antiguos, sin término guardado, lo buscan en su tipo de trámite (aunque
+  // esté desactivado, como hace el servicio al registrar la ampliación).
+  const needsType = expedient.diasTermino === undefined
+  const { data: procedureType, isLoading: loadingType } = useQuery({
+    queryKey: ['procedure-type', expedient.tipoTramiteId],
+    queryFn: () => getProcedureType(expedient.tipoTramiteId),
+    enabled: needsType && Boolean(expedient.tipoTramiteId),
+  })
+  const [initialValues] = useState<ExtensionInput>(() => ({
     ...EMPTY_EXTENSION_INPUT,
     filingDate: toDateKey(new Date()),
-  })
+  }))
+  const [values, setValues] = useState<ExtensionInput>(initialValues)
   const [days, setDays] = useState('')
+  const dirty = Boolean(days) || JSON.stringify(values) !== JSON.stringify(initialValues)
   const update = (changes: Partial<ExtensionInput>) => setValues({ ...values, ...changes })
 
-  const responseDays =
-    expedient.diasTermino ??
-    procedureTypes.find((type) => type.id === expedient.tipoTramiteId)?.diasRespuesta ??
-    0
+  const responseDays = expedient.diasTermino ?? procedureType?.diasRespuesta ?? 0
+  const loadingTerm = needsType && Boolean(expedient.tipoTramiteId) && loadingType
   const previousExtensionDays = expedient.diasAmpliacion ?? 0
   const available = getAvailableExtensionDays({ responseDays, previousExtensionDays })
   const currentDeadline = expedient.fechaLimite!.toDate()
@@ -62,7 +69,9 @@ export function ExtensionDialog({ expedient, onClose, onCompleted }: ExtensionDi
         holidays: configuration?.diasFestivos,
         correspondenceClass: getCorrespondenceClass(expedient),
       })
-    : 'No se conoce el término inicial del tipo de trámite.'
+    : loadingTerm
+      ? 'Cargando el término del tipo de trámite…'
+      : 'No se conoce el término inicial del tipo de trámite.'
   const preview = previewExtendedDeadline(
     currentDeadline,
     input.requestedDays,
@@ -83,9 +92,7 @@ export function ExtensionDialog({ expedient, onClose, onCompleted }: ExtensionDi
       )
     },
     onSuccess: async (newDeadline) => {
-      await Promise.all(
-        EXPEDIENT_QUERIES.map((key) => client.invalidateQueries({ queryKey: [key] })),
-      )
+      await invalidateExpedientQueries(client)
       onCompleted(newDeadline)
     },
   })
@@ -94,6 +101,7 @@ export function ExtensionDialog({ expedient, onClose, onCompleted }: ExtensionDi
     <Dialog
       open
       onClose={onClose}
+      dirty={dirty}
       size="lg"
       busy={save.isPending}
       kicker={`Radicado ${expedient.numeroRadicado}`}
@@ -103,7 +111,13 @@ export function ExtensionDialog({ expedient, onClose, onCompleted }: ExtensionDi
         <>
           {missing && (
             <p className="text-sm text-muted-foreground sm:mr-auto">
-              <span className="font-medium text-amber-700">Falta:</span> {missing}
+              {loadingTerm ? (
+                missing
+              ) : (
+                <>
+                  <span className="font-medium text-amber-700">Falta:</span> {missing}
+                </>
+              )}
             </p>
           )}
           <Button variant="outline" onClick={onClose} disabled={save.isPending}>

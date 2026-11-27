@@ -10,13 +10,14 @@ import {
   X,
   type LucideIcon,
 } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { useMemo } from 'react'
 import { Link } from 'react-router-dom'
 import { buttonVariants } from '@/components/ui/button-variants'
 import { EmptyState } from '@/components/ui/feedback'
 import { Input } from '@/components/ui/input'
 import { Select } from '@/components/ui/select'
 import { ExpedientTable } from '@/features/expedients/components/expedient-table'
+import { StatusFilter } from '@/features/expedients/components/status-filter'
 import {
   byUrgency,
   matchesDeadlineFocus,
@@ -27,6 +28,7 @@ import { useAuth } from '@/hooks/use-auth'
 import { useAssignableOfficials } from '@/hooks/use-assignable-officials'
 import { useBusinessConfiguration } from '@/hooks/use-business-configuration'
 import { useProcedureTypes } from '@/hooks/use-procedure-types'
+import { oneOf, useUrlFilters } from '@/hooks/use-url-filters'
 import { useWorkTray } from '@/hooks/use-work-tray'
 import { getColombianHolidays } from '@/lib/colombian-holidays'
 import { isBusinessDay, toDateKey } from '@/lib/expedient-deadline'
@@ -34,6 +36,13 @@ import { formatLongDate } from '@/lib/format'
 import { isSupervisor } from '@/lib/permissions'
 import { cn } from '@/lib/utils'
 import { EXPEDIENT_PRIORITIES, EXPEDIENT_STATUSES } from '@/types/expedient'
+
+const FOCUSES: Exclude<DeadlineFocus, ''>[] = [
+  'Vencido',
+  'Próximo a vencer',
+  'Sin asignar',
+  'Ampliados',
+]
 
 function greeting(date: Date): string {
   const hour = date.getHours()
@@ -59,16 +68,18 @@ interface Metric {
 
 export function DashboardPage() {
   const { user, profile, hasRole } = useAuth()
-  const { data = [], isLoading, isError } = useWorkTray(profile?.rol, user?.uid)
+  const { data = [], isLoading, isError, error, refetch } = useWorkTray(profile?.rol, user?.uid)
   const { data: officials = [] } = useAssignableOfficials()
   const { data: procedureTypes = [] } = useProcedureTypes()
   const { data: configuration } = useBusinessConfiguration()
-  const [focus, setFocus] = useState<DeadlineFocus>('')
-  const [search, setSearch] = useState('')
-  const [status, setStatus] = useState('')
-  const [official, setOfficial] = useState('')
-  const [type, setType] = useState('')
-  const [priority, setPriority] = useState('')
+  // Los filtros viven en la URL: se conservan al volver de un expediente o al recargar.
+  const { params, setFilters, page, setPage } = useUrlFilters()
+  const focus: DeadlineFocus = oneOf(params.get('foco'), FOCUSES)
+  const search = params.get('q') ?? ''
+  const status = oneOf(params.get('estado'), EXPEDIENT_STATUSES)
+  const official = params.get('responsable') ?? ''
+  const type = params.get('tramite') ?? ''
+  const priority = oneOf(params.get('prioridad'), EXPEDIENT_PRIORITIES)
   const supervisor = isSupervisor(profile)
   const canCreate = hasRole(['Administrador', 'Coordinador', 'Funcionario'])
 
@@ -134,14 +145,15 @@ export function DashboardPage() {
   ]
 
   const hasFilters = Boolean(search || status || official || type || priority || focus)
-  const clearFilters = () => {
-    setFocus('')
-    setSearch('')
-    setStatus('')
-    setOfficial('')
-    setType('')
-    setPriority('')
-  }
+  const clearFilters = () =>
+    setFilters({
+      foco: null,
+      q: null,
+      estado: null,
+      responsable: null,
+      tramite: null,
+      prioridad: null,
+    })
   const firstName = profile?.nombreCompleto.split(' ')[0] ?? ''
 
   return (
@@ -208,7 +220,7 @@ export function DashboardPage() {
             <button
               key={metric.label}
               type="button"
-              onClick={() => setFocus(active ? '' : metric.focus)}
+              onClick={() => setFilters({ foco: active ? null : metric.focus })}
               aria-pressed={active}
               className={cn(
                 'group flex min-w-0 items-center gap-4 rounded-xl border bg-card p-3 text-left shadow-sm transition hover:-translate-y-0.5 hover:shadow-md sm:p-4',
@@ -239,27 +251,16 @@ export function DashboardPage() {
         <div className="space-y-3 rounded-xl border border-border bg-card p-3 shadow-sm">
           <Input
             value={search}
-            onChange={(event) => setSearch(event.target.value)}
+            onChange={(event) => setFilters({ q: event.target.value })}
             placeholder="Filtrar por radicado, solicitante, documento o predio"
             aria-label="Filtrar expedientes"
           />
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-            <Select
-              value={status}
-              onChange={(event) => setStatus(event.target.value)}
-              aria-label="Estado"
-            >
-              <option value="">Todos los estados</option>
-              {EXPEDIENT_STATUSES.slice(0, EXPEDIENT_STATUSES.indexOf('Archivo (Finalizado)')).map(
-                (value) => (
-                  <option key={value}>{value}</option>
-                ),
-              )}
-            </Select>
+            <StatusFilter value={status} onChange={(value) => setFilters({ estado: value })} />
             {supervisor ? (
               <Select
                 value={official}
-                onChange={(event) => setOfficial(event.target.value)}
+                onChange={(event) => setFilters({ responsable: event.target.value })}
                 aria-label="Responsable"
               >
                 <option value="">Todos los responsables</option>
@@ -272,7 +273,7 @@ export function DashboardPage() {
             ) : (
               <Select
                 value={priority}
-                onChange={(event) => setPriority(event.target.value)}
+                onChange={(event) => setFilters({ prioridad: event.target.value })}
                 aria-label="Prioridad"
               >
                 <option value="">Toda prioridad</option>
@@ -283,7 +284,7 @@ export function DashboardPage() {
             )}
             <Select
               value={type}
-              onChange={(event) => setType(event.target.value)}
+              onChange={(event) => setFilters({ tramite: event.target.value })}
               aria-label="Tipo de trámite"
             >
               <option value="">Todos los trámites</option>
@@ -296,7 +297,7 @@ export function DashboardPage() {
             {supervisor && (
               <Select
                 value={priority}
-                onChange={(event) => setPriority(event.target.value)}
+                onChange={(event) => setFilters({ prioridad: event.target.value })}
                 aria-label="Prioridad"
               >
                 <option value="">Toda prioridad</option>
@@ -331,10 +332,13 @@ export function DashboardPage() {
       </div>
 
       <ExpedientTable
-        key={`${focus}|${search}|${status}|${official}|${type}|${priority}`}
         rows={rows}
         isLoading={isLoading}
         isError={isError}
+        error={error}
+        onRetry={() => void refetch()}
+        page={page}
+        onPageChange={setPage}
         empty={
           hasFilters ? (
             <EmptyState

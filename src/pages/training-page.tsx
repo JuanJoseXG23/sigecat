@@ -117,7 +117,11 @@ export function TrainingPage() {
             <LoadingState />
           ) : (
             <>
-              <ErrorAlert error={mine.error} fallback="No fue posible cargar tus aportes." />
+              <ErrorAlert
+                error={mine.error}
+                fallback="No fue posible cargar tus aportes."
+                onRetry={() => void mine.refetch()}
+              />
               <ContributionList
                 items={mine.data ?? []}
                 empty="Todavía no has hecho aportes."
@@ -139,7 +143,11 @@ export function TrainingPage() {
             <LoadingState />
           ) : (
             <>
-              <ErrorAlert error={approved.error} fallback="No fue posible cargar el manual." />
+              <ErrorAlert
+                error={approved.error}
+                fallback="No fue posible cargar el manual."
+                onRetry={() => void approved.refetch()}
+              />
               <ContributionList
                 items={approved.data ?? []}
                 empty="El asistente aún no tiene aportes aprobados."
@@ -148,7 +156,10 @@ export function TrainingPage() {
                     <Button
                       size="sm"
                       variant="ghost-destructive"
-                      onClick={() => setDisabling(item)}
+                      onClick={() => {
+                        deactivate.reset()
+                        setDisabling(item)
+                      }}
                     >
                       <Ban size={15} /> Desactivar
                     </Button>
@@ -163,7 +174,11 @@ export function TrainingPage() {
             <LoadingState />
           ) : (
             <>
-              <ErrorAlert error={pending.error} fallback="No fue posible cargar lo pendiente." />
+              <ErrorAlert
+                error={pending.error}
+                fallback="No fue posible cargar lo pendiente."
+                onRetry={() => void pending.refetch()}
+              />
               <ContributionList
                 items={pending.data ?? []}
                 empty="No hay aportes por revisar."
@@ -204,7 +219,11 @@ export function TrainingPage() {
         confirmLabel="Desactivar"
         tone="destructive"
         pending={deactivate.isPending}
-        onCancel={() => setDisabling(undefined)}
+        error={deactivate.error}
+        onCancel={() => {
+          deactivate.reset()
+          setDisabling(undefined)
+        }}
         onConfirm={() =>
           disabling &&
           deactivate.mutate(

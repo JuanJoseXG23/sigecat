@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { useMemo } from 'react'
-import { listDirectory } from '@/services/user-profile.service'
+import { listDirectory, type DirectoryEntry } from '@/services/user-profile.service'
 
 /** uid con el que se guardan las acciones automáticas (scripts y Apps Script). */
 export const SYSTEM_USER = 'sistema'
@@ -12,9 +12,28 @@ export interface UserLabel {
   system: boolean
 }
 
+const DIRECTORY_STALE_MS = 10 * 60 * 1000
+
+/**
+ * Directorio de usuarios (activos e inactivos) compartido por toda la aplicación: una
+ * sola consulta en caché con clave ['user-directory']; `select` deriva subconjuntos.
+ */
+export function useUserDirectory<T = DirectoryEntry[]>(
+  select?: (entries: DirectoryEntry[]) => T,
+  enabled = true,
+) {
+  return useQuery({
+    queryKey: ['user-directory'],
+    queryFn: listDirectory,
+    staleTime: DIRECTORY_STALE_MS,
+    select,
+    enabled,
+  })
+}
+
 /** Nombre y rol de cada usuario por uid, para mostrar quién hizo cada actuación. */
 export function useUserLabels(): (uid: string) => UserLabel {
-  const { data = [] } = useQuery({ queryKey: ['user-directory'], queryFn: listDirectory })
+  const { data = [] } = useUserDirectory()
   return useMemo(() => {
     const users = new Map(data.map((entry) => [entry.uid, entry]))
     return (uid: string) => {

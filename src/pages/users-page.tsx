@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Pencil, Search, UserCheck, UserX, Users } from 'lucide-react'
 import { useMemo, useState } from 'react'
+import { z } from 'zod'
 import { Avatar } from '@/components/ui/avatar'
 import { Badge, type BadgeVariant } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -18,6 +19,17 @@ import { formatDateTime, initials, normalizeSearch } from '@/lib/format'
 import { listUsers, saveUserProfile, setUserActive } from '@/services/user-profile.service'
 import { USER_ROLES, type UserProfile, type UserRole } from '@/types/user'
 
+const emailSchema = z
+  .string()
+  .trim()
+  .email('Escribe un correo válido, como nombre@girardota.gov.co.')
+
+/** Mensaje si el correo no tiene formato válido; undefined si está bien. */
+function getEmailError(value: string): string | undefined {
+  const result = emailSchema.safeParse(value)
+  return result.success ? undefined : result.error.issues[0]?.message
+}
+
 const roleVariants: Record<UserRole, BadgeVariant> = {
   Administrador: 'violet',
   Coordinador: 'info',
@@ -30,7 +42,12 @@ export function UsersPage() {
   const client = useQueryClient()
   const toast = useToast()
   const { profile } = useAuth()
-  const { data = [], isLoading } = useQuery({ queryKey: ['users'], queryFn: listUsers })
+  const {
+    data = [],
+    isLoading,
+    error: usersError,
+    refetch,
+  } = useQuery({ queryKey: ['users'], queryFn: listUsers })
   const [search, setSearch] = useState('')
   const [role, setRole] = useState('')
   const [active, setActive] = useState('')
@@ -38,15 +55,13 @@ export function UsersPage() {
   const [toggling, setToggling] = useState<UserProfile | null>(null)
   const refresh = () =>
     Promise.all(
-      ['users', 'assignable-officials', 'alert-recipients', 'user-directory'].map((key) =>
-        client.invalidateQueries({ queryKey: [key] }),
-      ),
+      ['users', 'user-directory'].map((key) => client.invalidateQueries({ queryKey: [key] })),
     )
   const toggle = useMutation({
     mutationFn: (user: UserProfile) => setUserActive(user, !user.activo),
     onSuccess: async (_, user) => {
       await refresh()
-      setToggling(null)
+      closeToggle()
       toast({ title: `${user.nombreCompleto} ${user.activo ? 'desactivado' : 'activado'}` })
     },
   })
@@ -54,10 +69,29 @@ export function UsersPage() {
     mutationFn: saveUserProfile,
     onSuccess: async (_, user) => {
       await refresh()
-      setEditing(null)
+      closeEdit()
       toast({ title: 'Usuario actualizado', description: user.nombreCompleto })
     },
   })
+  const openEdit = (user: UserProfile) => {
+    save.reset()
+    setEditing(user)
+  }
+  const closeEdit = () => {
+    save.reset()
+    setEditing(null)
+  }
+  const openToggle = (user: UserProfile) => {
+    toggle.reset()
+    setToggling(user)
+  }
+  const closeToggle = () => {
+    toggle.reset()
+    setToggling(null)
+  }
+  const editingSelf = editing?.uid === profile?.uid
+  const emailError = editing ? getEmailError(editing.correo) : undefined
+
   const rows = useMemo(
     () =>
       data.filter(
@@ -78,7 +112,11 @@ export function UsersPage() {
         title="Usuarios"
         description="Datos, rol y estado de las cuentas. Las cuentas nuevas se crean con npm run user:create (ver README)."
       />
-      <ErrorAlert error={toggle.error} fallback="No fue posible cambiar el estado." />
+      <ErrorAlert
+        error={usersError}
+        fallback="No fue posible cargar los usuarios."
+        onRetry={() => void refetch()}
+      />
       <div className="flex flex-col gap-3 rounded-xl border border-border bg-card p-3 shadow-sm md:flex-row">
         <div className="relative flex-1">
           <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-slate-400" />
@@ -162,7 +200,7 @@ export function UsersPage() {
                       variant="ghost"
                       size="icon"
                       aria-label={`Editar ${item.nombreCompleto}`}
-                      onClick={() => setEditing(item)}
+                      onClick={() => openEdit(item)}
                     >
                       <Pencil size={16} />
                     </Button>
@@ -176,7 +214,7 @@ export function UsersPage() {
                           : undefined
                       }
                       aria-label={`${item.activo ? 'Desactivar' : 'Activar'} ${item.nombreCompleto}`}
-                      onClick={() => setToggling(item)}
+                      onClick={() => openToggle(item)}
                     >
                       {item.activo ? <UserX size={16} /> : <UserCheck size={16} />}
                     </Button>
@@ -186,26 +224,29 @@ export function UsersPage() {
             ))}
           </tbody>
         </table>
-        {!isLoading && !rows.length && (
+        {!isLoading && !usersError && !rows.length && (
           <EmptyState icon={Users} title="No hay usuarios que coincidan" />
         )}
       </div>
 
       <Dialog
         open={Boolean(editing)}
-        onClose={() => setEditing(null)}
+        onClose={closeEdit}
         busy={save.isPending}
         title="Editar usuario"
         footer={
           <>
-            <Button variant="outline" onClick={() => setEditing(null)}>
+            <Button variant="outline" onClick={closeEdit}>
               Cancelar
             </Button>
             <Button
               disabled={
-                !editing?.nombreCompleto.trim() || !editing?.correo.trim() || save.isPending
+                !editing?.nombreCompleto.trim() ||
+                !editing?.correo.trim() ||
+                Boolean(emailError) ||
+                save.isPending
               }
-              onClick={() => editing && save.mutate(editing)}
+              onClick={() => editing && save.mutate({ ...editing, correo: editing.correo.trim() })}
             >
               {save.isPending ? 'Guardando…' : 'Guardar cambios'}
             </Button>
@@ -221,7 +262,12 @@ export function UsersPage() {
                 onChange={(event) => setEditing({ ...editing, nombreCompleto: event.target.value })}
               />
             </Field>
-            <Field label="Correo institucional" required className="sm:col-span-2">
+            <Field
+              label="Correo institucional"
+              required
+              className="sm:col-span-2"
+              error={editing.correo.trim() ? emailError : undefined}
+            >
               <Input
                 type="email"
                 value={editing.correo}
@@ -239,7 +285,7 @@ export function UsersPage() {
               hint={
                 editing.dependencia && !toDependencyId(editing.dependencia)
                   ? `Valor anterior: "${editing.dependencia}". Elige el área que corresponde.`
-                  : 'Un Funcionario registra y ve los expedientes de su área.'
+                  : 'Área en la que registra expedientes. El Funcionario solo ve los que registró, tiene o tuvo asignados.'
               }
             >
               <Select
@@ -256,9 +302,14 @@ export function UsersPage() {
                 ))}
               </Select>
             </Field>
-            <Field label="Rol" className="sm:col-span-2">
+            <Field
+              label="Rol"
+              className="sm:col-span-2"
+              hint={editingSelf ? 'No puedes cambiar tu propio rol ni desactivarte.' : undefined}
+            >
               <Select
                 value={editing.rol}
+                disabled={editingSelf}
                 onChange={(event) =>
                   setEditing({ ...editing, rol: event.target.value as UserRole })
                 }
@@ -284,7 +335,8 @@ export function UsersPage() {
         confirmLabel={toggling?.activo ? 'Desactivar' : 'Activar'}
         tone={toggling?.activo ? 'destructive' : 'default'}
         pending={toggle.isPending}
-        onCancel={() => setToggling(null)}
+        error={toggle.error}
+        onCancel={closeToggle}
         onConfirm={() => toggling && toggle.mutate(toggling)}
       >
         {toggling?.activo

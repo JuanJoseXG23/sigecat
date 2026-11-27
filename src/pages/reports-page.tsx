@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import { Download, Printer } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { Button } from '@/components/ui/button'
+import { ErrorAlert } from '@/components/ui/feedback'
 import { PageHeader } from '@/components/ui/page-header'
 import { Select } from '@/components/ui/select'
 import { CorrespondenceFilter } from '@/features/expedients/components/correspondence-filter'
@@ -199,6 +200,12 @@ export function ReportsPage() {
             </Button>
           </>
         }
+      />
+      <ErrorAlert
+        error={filed.error}
+        fallback="No fue posible cargar los expedientes del periodo."
+        onRetry={() => void filed.refetch()}
+        className="no-print"
       />
       <div className="no-print grid gap-3 rounded-xl border border-border bg-card p-3 shadow-sm md:grid-cols-5">
         <DependencyFilter value={dependency} onChange={setDependency} />
