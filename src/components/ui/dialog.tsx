@@ -1,7 +1,8 @@
 import { X } from 'lucide-react'
-import { useEffect, useId, useRef, type ReactNode } from 'react'
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { cn } from '@/lib/utils'
+import { dialogLayers } from './dialog-layers'
 
 interface DialogProps {
   open: boolean
@@ -15,12 +16,19 @@ interface DialogProps {
   size?: 'sm' | 'md' | 'lg' | 'xl'
   /** Impide cerrar con Escape o clic afuera mientras se guarda. */
   busy?: boolean
+  /**
+   * Hay datos diligenciados sin guardar: Escape, el clic afuera y la X piden confirmar antes de
+   * descartarlos. Los botones propios del formulario (Cancelar) cierran sin preguntar.
+   */
+  dirty?: boolean
 }
 
 const sizes = { sm: 'sm:max-w-md', md: 'sm:max-w-xl', lg: 'sm:max-w-3xl', xl: 'sm:max-w-5xl' }
 
 const FOCUSABLE =
   'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+
+const layers = dialogLayers
 
 /**
  * Ventana modal accesible: se cierra con Escape o clic afuera, mantiene el foco adentro,
@@ -37,19 +45,26 @@ export function Dialog({
   footer,
   size = 'md',
   busy = false,
+  dirty = false,
 }: DialogProps) {
   const titleId = useId()
   const descriptionId = useId()
   const panel = useRef<HTMLDivElement>(null)
-  const closeRef = useRef(onClose)
-  const busyRef = useRef(busy)
+  const [confirmingDiscard, setConfirmingDiscard] = useState(false)
+  const requestClose = () => {
+    if (busy) return
+    if (dirty) setConfirmingDiscard(true)
+    else onClose()
+  }
+  const requestCloseRef = useRef(requestClose)
   useEffect(() => {
-    closeRef.current = onClose
-    busyRef.current = busy
+    requestCloseRef.current = requestClose
   })
 
   useEffect(() => {
     if (!open) return
+    const layer = Symbol('dialog')
+    layers.push(layer)
     const previous = document.activeElement as HTMLElement | null
     const overflow = document.body.style.overflow
     document.body.style.overflow = 'hidden'
@@ -59,9 +74,13 @@ export function Dialog({
     ;(first ?? panel.current)?.focus()
 
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !busyRef.current) {
-        event.stopPropagation()
-        closeRef.current()
+      if (layers[layers.length - 1] !== layer) return
+      if (event.key === 'Escape') {
+        // Ni los menús ni otra ventana debajo deben cerrarse con la misma tecla.
+        event.stopImmediatePropagation()
+        event.preventDefault()
+        requestCloseRef.current()
+        return
       }
       if (event.key !== 'Tab' || !panel.current) return
       const items = [...panel.current.querySelectorAll<HTMLElement>(FOCUSABLE)]
@@ -76,9 +95,10 @@ export function Dialog({
         firstItem.focus()
       }
     }
-    document.addEventListener('keydown', onKeyDown)
+    document.addEventListener('keydown', onKeyDown, true)
     return () => {
-      document.removeEventListener('keydown', onKeyDown)
+      document.removeEventListener('keydown', onKeyDown, true)
+      layers.splice(layers.indexOf(layer), 1)
       document.body.style.overflow = overflow
       previous?.focus?.()
     }
@@ -90,7 +110,7 @@ export function Dialog({
     <div className="fixed inset-0 z-[70] flex items-end justify-center sm:items-center sm:p-6">
       <div
         className="animate-fade-in absolute inset-0 bg-slate-950/50 backdrop-blur-[2px]"
-        onClick={() => !busy && onClose()}
+        onClick={requestClose}
         aria-hidden="true"
       />
       <div
@@ -122,7 +142,7 @@ export function Dialog({
           </div>
           <button
             type="button"
-            onClick={onClose}
+            onClick={requestClose}
             disabled={busy}
             className="-mr-2 grid size-9 shrink-0 place-items-center rounded-full text-slate-500 transition hover:bg-slate-100 hover:text-slate-900 disabled:opacity-40"
             aria-label="Cerrar"
@@ -130,6 +150,37 @@ export function Dialog({
             <X size={20} />
           </button>
         </header>
+        {confirmingDiscard && (
+          <div
+            role="alertdialog"
+            aria-label="Descartar lo diligenciado"
+            className="flex shrink-0 flex-col gap-3 border-b border-amber-200 bg-amber-50 px-5 py-3 text-sm sm:flex-row sm:items-center sm:justify-between sm:px-6"
+          >
+            <p className="font-medium text-amber-900">
+              Tienes datos sin guardar. ¿Quieres descartarlos y cerrar?
+            </p>
+            <div className="flex shrink-0 gap-2">
+              <button
+                type="button"
+                autoFocus
+                onClick={() => setConfirmingDiscard(false)}
+                className="rounded-lg border border-amber-300 bg-white px-3 py-1.5 font-medium text-amber-900 transition hover:bg-amber-100"
+              >
+                Seguir editando
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setConfirmingDiscard(false)
+                  onClose()
+                }}
+                className="rounded-lg bg-amber-700 px-3 py-1.5 font-medium text-white transition hover:bg-amber-800"
+              >
+                Descartar
+              </button>
+            </div>
+          </div>
+        )}
         <div className="min-h-0 flex-1 overflow-y-auto px-5 py-5 sm:px-6">{children}</div>
         {footer && (
           <footer className="flex shrink-0 flex-col-reverse gap-2 border-t border-border bg-muted/40 px-5 py-4 sm:flex-row sm:items-center sm:justify-end sm:px-6">

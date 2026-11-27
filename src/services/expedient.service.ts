@@ -49,7 +49,10 @@ import {
 } from '@/lib/late-registration'
 import type { Actuation } from '@/lib/expedient-workflow'
 import { firestore } from '@/services/firebase'
-import { getActiveProcedureType } from '@/services/procedure-type.service'
+import { getActiveProcedureType, getProcedureType } from '@/services/procedure-type.service'
+import { getKeptResponseDays, planDeadlineOnEdit } from '@/lib/expedient-edit'
+import { getStaleStateError } from '@/lib/expected-state'
+import type { ProcedureType } from '@/types/procedure-type'
 import { getFilingReference, registerFiling, type FilingRecord } from '@/services/filing.service'
 import { queueAssignmentEmail } from '@/services/assignment-email.service'
 import type {
@@ -129,32 +132,11 @@ async function ensureUniqueFilingNumber(number: string, currentId?: string): Pro
   }
 }
 
-/**
- * Datos del formulario listos para Firestore. `extensionDays` son los días ya ampliados, que
- * la fecha límite conserva aunque se edite el expediente.
- */
-async function toExpedientData(
+/** Datos del formulario listos para Firestore, sin el tipo de trámite ni el término. */
+function toExpedientData(
   values: ExpedientFormData,
   assignedOfficial?: AssignedOfficial,
-  extensionDays = 0,
-): Promise<Record<string, unknown>> {
-  const [procedureType, configuration] = await Promise.all([
-    getActiveProcedureType(values.tipoTramiteId),
-    getBusinessConfiguration(),
-  ])
-  if (!procedureType) throw new Error('Debes seleccionar un tipo de trámite activo.')
-  const responseDays = procedureType.diasRespuesta
-  const fechaLimite = calculateDeadline(
-    values.fechaRadicado,
-    responseDays + extensionDays,
-    configuration.diasFestivos,
-  )
-  const timeline = getDeadlineStatus(
-    fechaLimite,
-    configuration.diasFestivos,
-    configuration.umbralProximoVencer,
-  )
-
+): Record<string, unknown> {
   return removeEmptyFields({
     dependencia: values.dependencia,
     clase: values.clase,
@@ -162,20 +144,42 @@ async function toExpedientData(
     fechaRadicado: toTimestamp(values.fechaRadicado),
     fechaRecibido: toTimestamp(values.fechaRecibido),
     medioIngreso: normalizeIntakeChannel(values.medioIngreso),
-    tipoTramiteId: procedureType?.id,
-    tipoTramite: procedureType?.nombre ?? values.tipoTramite?.trim(),
     asunto: values.asunto?.trim(),
-    diasTermino: responseDays,
     solicitantes: values.solicitantes.map((applicant) => removeEmptyFields(applicant)),
     predios: values.predios.map((property) => removeEmptyFields(property)),
     funcionarioAsignado: assignedOfficial,
     prioridad: values.prioridad,
-    fechaLimite,
-    diasRestantes: timeline.diasRestantes,
-    diasVencidos: timeline.diasVencidos,
-    estadoTermino: timeline.estadoTermino,
     observacionesIniciales: values.observacionesIniciales?.trim(),
   })
+}
+
+/** El tipo de trámite que se guarda con el expediente. */
+function toProcedureTypeData(type: ProcedureType, values: ExpedientFormData) {
+  return removeEmptyFields({
+    tipoTramiteId: type.id,
+    tipoTramite: type.nombre ?? values.tipoTramite?.trim(),
+    diasTermino: type.diasRespuesta,
+  })
+}
+
+/** Fecha límite y semáforo para `totalDays` hábiles (término más días ampliados). */
+async function toDeadlineData(entryDate: string, totalDays: number) {
+  const configuration = await getBusinessConfiguration()
+  const fechaLimite = calculateDeadline(entryDate, totalDays, configuration.diasFestivos)
+  return {
+    fechaLimite,
+    ...getDeadlineStatus(
+      fechaLimite,
+      configuration.diasFestivos,
+      configuration.umbralProximoVencer,
+    ),
+  }
+}
+
+async function getRequiredActiveType(id?: string): Promise<ProcedureType> {
+  const type = await getActiveProcedureType(id)
+  if (!type) throw new Error('Debes seleccionar un tipo de trámite activo.')
+  return type
 }
 
 async function withDeadlineStatus(items: Expedient[]): Promise<Expedient[]> {
@@ -285,7 +289,9 @@ export async function listHistoricalExpedients(participant?: string): Promise<Ex
 /**
  * Cerrados con cambios desde `since`. Un expediente cerrado desde esa fecha se actualizó por
  * última vez después de ella, así que basta con ese rango para no descargar todo el archivo.
- * `activo` se filtra aquí: combinarlo con el rango en Firestore exigiría un índice compuesto.
+ * `activo` se filtra aquí. Pendiente: cuando el índice (activo, fechaActualizacion) de
+ * firestore.indexes.json esté Habilitado en producción, añadir where('activo', '==', false)
+ * para no leer (ni cobrar) los activos, que el panel ya tiene en su otra consulta.
  */
 export async function listClosedExpedientsSince(since: Date): Promise<Expedient[]> {
   const snapshot = await getDocs(
@@ -342,7 +348,12 @@ export async function createExpedient(
   assignedOfficial?: AssignedOfficial,
 ): Promise<string> {
   const reference = doc(collection(firestore, EXPEDIENTS_COLLECTION))
-  const expedientData = await toExpedientData(values, assignedOfficial)
+  const type = await getRequiredActiveType(values.tipoTramiteId)
+  const expedientData: Record<string, unknown> = {
+    ...toExpedientData(values, assignedOfficial),
+    ...toProcedureTypeData(type, values),
+    ...(await toDeadlineData(values.fechaRadicado, type.diasRespuesta)),
+  }
   await ensureUniqueFilingNumber(expedientData.numeroRadicado as string)
   const batch = writeBatch(firestore)
   batch.set(reference, {
@@ -372,8 +383,41 @@ export async function updateExpedient(
   assignedOfficial?: AssignedOfficial,
 ): Promise<void> {
   const current = await getExpedient(id)
-  const data = await toExpedientData(values, assignedOfficial, current?.diasAmpliacion ?? 0)
-  if (current && current.numeroRadicado !== data.numeroRadicado) {
+  if (!current) throw new Error('Expediente no encontrado.')
+  const currentEntryDate = toDateKey(current.fechaRadicado.toDate())
+  // El término solo se mueve si cambia lo que lo define (ver src/lib/expedient-edit.ts).
+  const deadlinePlan = planDeadlineOnEdit(
+    {
+      entryDate: currentEntryDate,
+      typeId: current.tipoTramiteId,
+      responseDays: current.diasTermino,
+      hasDeadline: Boolean(current.fechaLimite),
+    },
+    { entryDate: values.fechaRadicado, typeId: values.tipoTramiteId },
+  )
+  let termData: Record<string, unknown> = {}
+  if (deadlinePlan.recalculate) {
+    let responseDays: number | undefined
+    if (deadlinePlan.typeChanged) {
+      const type = await getRequiredActiveType(values.tipoTramiteId)
+      termData = toProcedureTypeData(type, values)
+      responseDays = type.diasRespuesta
+    } else {
+      responseDays = getKeptResponseDays(
+        { responseDays: current.diasTermino },
+        (await getProcedureType(current.tipoTramiteId))?.diasRespuesta,
+      )
+      if (responseDays === undefined)
+        throw new Error('No se conoce el término del expediente; elige el tipo de trámite.')
+    }
+    termData = {
+      ...termData,
+      ...(await toDeadlineData(values.fechaRadicado, responseDays + (current.diasAmpliacion ?? 0))),
+    }
+  }
+  const data = { ...toExpedientData(values, assignedOfficial), ...termData }
+  const nextDeadline = (data.fechaLimite as Timestamp | undefined) ?? current.fechaLimite
+  if (current.numeroRadicado !== data.numeroRadicado) {
     if (getOutgoingFilingNumbers(current).has(data.numeroRadicado as string))
       throw new Error(
         `${data.numeroRadicado} es un radicado de respuesta, traslado o ampliación de este expediente; el radicado de entrada no se reemplaza.`,
@@ -392,7 +436,7 @@ export async function updateExpedient(
     fechaActualizacion: serverTimestamp(),
     ...withParticipants(userId, assignedOfficial?.uid),
   })
-  if (current && current.numeroRadicado !== data.numeroRadicado) {
+  if (current.numeroRadicado !== data.numeroRadicado) {
     batch.set(entryFilingReference(data.numeroRadicado as string), { expedienteId: id })
     batch.delete(entryFilingReference(current.numeroRadicado))
     // El libro de Radicación muestra el radicado de entrada de cada expediente: se actualiza.
@@ -402,16 +446,17 @@ export async function updateExpedient(
     for (const filing of filings.docs)
       batch.update(filing.ref, { expedienteRadicado: data.numeroRadicado })
   }
-  if (current) {
+  {
     const changes = describeExpedientChanges(
       {
         area: getDependencyName(getExpedientDependency(current)),
         correspondencia: getCorrespondenceClass(current),
         numeroRadicado: current.numeroRadicado,
-        fechaRadicado: toDateKey(current.fechaRadicado.toDate()),
+        fechaRadicado: currentEntryDate,
         fechaRecibido: current.fechaRecibido && toDateKey(current.fechaRecibido.toDate()),
         medioIngreso: current.medioIngreso,
         tipoTramite: current.tipoTramite,
+        fechaLimite: current.fechaLimite && toDateKey(current.fechaLimite.toDate()),
         asunto: current.asunto,
         responsable: current.funcionarioAsignado?.nombreCompleto,
         prioridad: current.prioridad,
@@ -426,7 +471,8 @@ export async function updateExpedient(
         fechaRadicado: values.fechaRadicado,
         fechaRecibido: values.fechaRecibido,
         medioIngreso: values.medioIngreso,
-        tipoTramite: data.tipoTramite as string | undefined,
+        tipoTramite: (data.tipoTramite as string | undefined) ?? current.tipoTramite,
+        fechaLimite: nextDeadline && toDateKey(nextDeadline.toDate()),
         asunto: values.asunto,
         responsable: assignedOfficial?.nombreCompleto,
         prioridad: values.prioridad,
@@ -465,9 +511,11 @@ export async function assignExpedient(
   assignee: AssignedOfficial,
   userId: string,
   advanceTo?: ExpedientStatus,
+  expectedStatus?: ExpedientStatus,
 ): Promise<void> {
   const current = await getExpedient(id)
-  if (!current) throw new Error('Expediente no encontrado.')
+  const stale = getStaleStateError(current, expectedStatus)
+  if (stale || !current) throw new Error(stale ?? 'Expediente no encontrado.')
   const batch = writeBatch(firestore)
   batch.update(expedientReference(id), {
     funcionarioAsignado: assignee,
@@ -536,6 +584,7 @@ export async function transferByCompetence(
   destination: string,
   reason: string,
   userId: string,
+  expectedStatus?: ExpedientStatus,
 ): Promise<void> {
   const normalizedDestination = destination.trim()
   const normalizedReason = reason.trim()
@@ -543,6 +592,8 @@ export async function transferByCompetence(
     throw new Error('El destino y el motivo del traslado son obligatorios.')
   }
   const current = await getExpedient(id)
+  const stale = getStaleStateError(current, expectedStatus)
+  if (stale) throw new Error(stale)
   const batch = writeBatch(firestore)
   batch.update(expedientReference(id), {
     trasladoPorCompetencia: true,
@@ -570,9 +621,11 @@ export async function completeRequiredActuation(
   nextStatus: ExpedientStatus,
   fields: ActuationFields = {},
   respondedBy?: AssignedOfficial,
+  expectedStatus?: ExpedientStatus,
 ): Promise<void> {
   const current = await getExpedient(id)
-  if (!current) throw new Error('Expediente no encontrado.')
+  const stale = getStaleStateError(current, expectedStatus)
+  if (stale || !current) throw new Error(stale ?? 'Expediente no encontrado.')
   const finalized = nextStatus === 'Archivo (Finalizado)' || nextStatus === 'Sin actuación'
   const filingNumber = fields.numeroRadicadoActuacion?.trim()
   if (filingNumber && (await getDoc(getFilingReference(current.id, filingNumber))).exists()) {
@@ -652,7 +705,7 @@ export async function extendExpedientDeadline(
   if (isFinalizedExpedient(current)) throw new Error('El expediente ya está cerrado.')
   if (!current.fechaLimite) throw new Error('El expediente no tiene fecha límite calculada.')
   const responseDays =
-    current.diasTermino ?? (await getActiveProcedureType(current.tipoTramiteId))?.diasRespuesta
+    current.diasTermino ?? (await getProcedureType(current.tipoTramiteId))?.diasRespuesta
   if (!responseDays) throw new Error('No se conoce el término inicial del tipo de trámite.')
 
   const plan = planExtension(input, {
@@ -825,7 +878,7 @@ export async function registerLateActuations(
   if (isFinalizedExpedient(current)) throw new Error('El expediente ya está cerrado.')
   if (!current.fechaLimite) throw new Error('El expediente no tiene fecha límite calculada.')
   const responseDays =
-    current.diasTermino ?? (await getActiveProcedureType(current.tipoTramiteId))?.diasRespuesta
+    current.diasTermino ?? (await getProcedureType(current.tipoTramiteId))?.diasRespuesta
   if (!responseDays) throw new Error('No se conoce el término inicial del tipo de trámite.')
 
   const plan = planLateRegistration(input, {
@@ -925,17 +978,33 @@ export async function registerLateActuations(
   return plan
 }
 
-/** Guarda la actuación que produjo planActuation para el paso actual. */
+/**
+ * Guarda la actuación que produjo planActuation para el paso actual. `expectedStatus` es el paso
+ * con el que se planeó: si el expediente ya no está ahí, no se escribe (ver expected-state.ts).
+ */
 export function applyActuation(
   expedientId: string,
   actuation: Actuation,
   userId: string,
+  expectedStatus: ExpedientStatus,
 ): Promise<void> {
   switch (actuation.kind) {
     case 'assign':
-      return assignExpedient(expedientId, actuation.assignee, userId, actuation.advanceTo)
+      return assignExpedient(
+        expedientId,
+        actuation.assignee,
+        userId,
+        actuation.advanceTo,
+        expectedStatus,
+      )
     case 'transfer':
-      return transferByCompetence(expedientId, actuation.destination, actuation.reason, userId)
+      return transferByCompetence(
+        expedientId,
+        actuation.destination,
+        actuation.reason,
+        userId,
+        expectedStatus,
+      )
     case 'complete':
       return completeRequiredActuation(
         expedientId,
@@ -945,6 +1014,7 @@ export function applyActuation(
         actuation.nextStatus,
         actuation.fields,
         actuation.respondedBy,
+        expectedStatus,
       )
   }
 }

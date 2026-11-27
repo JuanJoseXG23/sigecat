@@ -4,20 +4,21 @@ import { useState } from 'react'
 import { OneDriveDocumentSelector } from '@/components/one-drive-document-selector'
 import { Button } from '@/components/ui/button'
 import { Dialog } from '@/components/ui/dialog'
-import { ErrorAlert } from '@/components/ui/feedback'
+import { Alert, ErrorAlert } from '@/components/ui/feedback'
 import { Field } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { Select } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
 import { useAssignableOfficials } from '@/hooks/use-assignable-officials'
 import { useAuth } from '@/hooks/use-auth'
-import { EXPEDIENT_QUERIES } from '@/features/expedients/expedient-queries'
+import { invalidateExpedientQueries } from '@/features/expedients/expedient-queries'
 import { useAddExpedientWorkflowDocument } from '@/hooks/use-expedient-workflow-documents'
 import { getCorrespondenceClass } from '@/lib/correspondence'
 import { toDateKey } from '@/lib/expedient-deadline'
 import {
   allowsNoAction,
   EMPTY_ACTUATION_INPUT,
+  getFlow,
   getMissingRequirement,
   getStepDefinition,
   planActuation,
@@ -83,29 +84,51 @@ export function ActuationDialog({ expedient, onClose, onCompleted }: ActuationDi
       nombreCompleto: respondedBy.nombreCompleto,
     },
   }
-  const missing = getMissingRequirement(status, input, documents, getCorrespondenceClass(expedient))
+  const today = toDateKey(new Date())
+  const entryDate = toDateKey(expedient.fechaRadicado.toDate())
+  const dates = { entryDate, today }
+  const missing = getMissingRequirement(
+    status,
+    input,
+    documents,
+    getCorrespondenceClass(expedient),
+    dates,
+  )
   const noAction = values.choice === 'noAction' && allowsNoAction(status)
-  const update = (changes: Partial<ActuationInput>) => setValues({ ...values, ...changes })
+  const flow = getFlow(expedient)
+  // Lo que cierra el expediente pide un segundo paso: no hay vuelta atrás desde el flujo.
+  const closes =
+    noAction || (step.requiresFiling && flow[flow.indexOf(status) + 1] === 'Archivo (Finalizado)')
+  const [confirming, setConfirming] = useState(false)
+  const dirty =
+    values !== EMPTY_ACTUATION_INPUT || Boolean(responsibleUid) || Boolean(respondedByUid)
+  const update = (changes: Partial<ActuationInput>) => {
+    setConfirming(false)
+    setValues({ ...values, ...changes })
+  }
 
   const save = useMutation({
     mutationFn: async () => {
       if (!user) throw new Error('La sesión expiró. Vuelve a iniciar sesión.')
-      const actuation = planActuation(expedient, input)
-      await applyActuation(expedient.id, actuation, user.uid)
+      const actuation = planActuation(expedient, input, dates)
+      await applyActuation(expedient.id, actuation, user.uid, status)
       return actuation
     },
     onSuccess: async (actuation) => {
-      await Promise.all(
-        EXPEDIENT_QUERIES.map((key) => client.invalidateQueries({ queryKey: [key] })),
-      )
+      await invalidateExpedientQueries(client)
       onCompleted(actuation)
+    },
+    // Si otra persona lo cambió, se muestra el estado actual detrás del diálogo.
+    onError: () => {
+      setConfirming(false)
+      void client.invalidateQueries({ queryKey: ['expedient', expedient.id] })
     },
   })
 
   const officialSelect = (label: string) => (
     <Field label={label} required>
       <Select value={responsibleUid} onChange={(event) => setResponsibleUid(event.target.value)}>
-        <option value="">Selecciona un funcionario de Catastro</option>
+        <option value="">Selecciona un funcionario</option>
         {officials
           .filter((entry) => entry.uid !== expedient.funcionarioAsignado?.uid)
           .map((entry) => (
@@ -123,6 +146,7 @@ export function ActuationDialog({ expedient, onClose, onCompleted }: ActuationDi
       onClose={onClose}
       size="lg"
       busy={save.isPending}
+      dirty={dirty}
       kicker={`Radicado ${expedient.numeroRadicado} · ${status}`}
       title={step.title === 'Completar actuación' ? status : step.title}
       footer={
@@ -132,13 +156,37 @@ export function ActuationDialog({ expedient, onClose, onCompleted }: ActuationDi
               <span className="font-medium text-amber-700">Falta:</span> {missing}
             </p>
           )}
-          <Button variant="outline" onClick={onClose} disabled={save.isPending}>
-            Cancelar
-          </Button>
-          <Button disabled={save.isPending || Boolean(missing)} onClick={() => save.mutate()}>
-            {save.isPending ? 'Guardando…' : 'Guardar y continuar'}
-            <ArrowRight size={18} />
-          </Button>
+          {confirming ? (
+            <>
+              <Button
+                variant="outline"
+                onClick={() => setConfirming(false)}
+                disabled={save.isPending}
+              >
+                Volver
+              </Button>
+              <Button disabled={save.isPending} onClick={() => save.mutate()}>
+                {save.isPending ? 'Cerrando…' : 'Sí, cerrar expediente'}
+              </Button>
+            </>
+          ) : (
+            <>
+              <Button variant="outline" onClick={onClose} disabled={save.isPending}>
+                Cancelar
+              </Button>
+              <Button
+                disabled={save.isPending || Boolean(missing)}
+                onClick={() => (closes ? setConfirming(true) : save.mutate())}
+              >
+                {save.isPending
+                  ? 'Guardando…'
+                  : closes
+                    ? 'Cerrar expediente'
+                    : 'Guardar y continuar'}
+                <ArrowRight size={18} />
+              </Button>
+            </>
+          )}
         </>
       }
     >
@@ -147,6 +195,13 @@ export function ActuationDialog({ expedient, onClose, onCompleted }: ActuationDi
           error={save.error ?? addDocument.error}
           fallback="No fue posible guardar la actuación."
         />
+        {confirming && (
+          <Alert tone="warning" title="¿Cerrar el expediente?">
+            {noAction
+              ? 'Quedará como correspondencia recibida sin actuación y pasará al Histórico. Ya no se podrá continuar el flujo.'
+              : 'Se registrará el radicado y el expediente pasará al Histórico como finalizado. Ya no se podrá continuar el flujo.'}
+          </Alert>
+        )}
 
         {step.document && (
           <OneDriveDocumentSelector
@@ -219,7 +274,7 @@ export function ActuationDialog({ expedient, onClose, onCompleted }: ActuationDi
                 <label
                   key={value}
                   className={cn(
-                    'flex cursor-pointer flex-col gap-1 rounded-xl border p-3 text-sm transition',
+                    'flex cursor-pointer flex-col gap-1 rounded-xl border p-3 text-sm transition has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-primary',
                     values.choice === value
                       ? 'border-primary bg-primary/5 ring-2 ring-primary/20'
                       : 'border-border hover:border-primary/40',
@@ -278,7 +333,8 @@ export function ActuationDialog({ expedient, onClose, onCompleted }: ActuationDi
               <Field label="Fecha de radicado" required>
                 <Input
                   type="date"
-                  max={toDateKey(new Date())}
+                  min={entryDate}
+                  max={today}
                   value={values.filingDate}
                   onChange={(event) => update({ filingDate: event.target.value })}
                 />
@@ -286,8 +342,8 @@ export function ActuationDialog({ expedient, onClose, onCompleted }: ActuationDi
               <Field label="Fecha de envío" hint="Opcional. Correo o entrega.">
                 <Input
                   type="date"
-                  min={values.filingDate || undefined}
-                  max={toDateKey(new Date())}
+                  min={values.filingDate || entryDate}
+                  max={today}
                   value={values.sentDate}
                   onChange={(event) => update({ sentDate: event.target.value })}
                 />

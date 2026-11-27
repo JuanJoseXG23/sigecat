@@ -21,12 +21,16 @@ export async function listProcedureTypes(): Promise<ProcedureType[]> {
     .sort((a, b) => a.nombre.localeCompare(b.nombre))
 }
 
-export async function getActiveProcedureType(id?: string): Promise<ProcedureType | null> {
+/** El tipo de trámite aunque esté desactivado: los expedientes ya registrados lo conservan. */
+export async function getProcedureType(id?: string): Promise<ProcedureType | null> {
   if (!id) return null
   const result = await getDoc(doc(firestore, COLLECTION, id))
-  if (!result.exists()) return null
-  const type = result.data() as ProcedureType
-  return type.activo ? type : null
+  return result.exists() ? (result.data() as ProcedureType) : null
+}
+
+export async function getActiveProcedureType(id?: string): Promise<ProcedureType | null> {
+  const type = await getProcedureType(id)
+  return type?.activo ? type : null
 }
 
 export async function saveProcedureType(values: ProcedureTypeInput, id?: string): Promise<void> {

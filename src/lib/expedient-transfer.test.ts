@@ -55,6 +55,10 @@ test('el radicado del oficio es opcional, pero completo y con el formato de la c
     getTransferError(input(internal), { ...context, correspondenceClass: 'Interna' }),
     null,
   )
+  assert.match(
+    getTransferError(input({ filingNumber: '20262000456', filingDate: '2026-09-30' }), context)!,
+    /anterior a la radicación/,
+  )
 })
 
 test('el documento del oficio es opcional, pero con enlace institucional', () => {

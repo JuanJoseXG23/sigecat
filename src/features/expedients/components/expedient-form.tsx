@@ -170,19 +170,40 @@ export function ExpedientForm({
   const procedureTypeId = useWatch({ control: form.control, name: 'tipoTramiteId' })
   const dependency = useWatch({ control: form.control, name: 'dependencia' })
   const internal = useWatch({ control: form.control, name: 'clase' }) === 'Interna'
-  const { data: procedureTypes = [] } = useProcedureTypes()
+  const { data: procedureTypes = [], isLoading: loadingTypes } = useProcedureTypes()
   const { data: configuration } = useBusinessConfiguration()
   const selectedType = procedureTypes.find((item) => item.id === procedureTypeId)
-  const extensionDays = expedient?.diasAmpliacion ?? 0
-  const timeline =
-    filingDate && selectedType
-      ? calculateExpedientTimeline(
-          filingDate,
-          selectedType.diasRespuesta + extensionDays,
-          new Date(),
-          configuration?.diasFestivos,
-        )
+  // El tipo del expediente puede estar desactivado: se conserva como opción para poder editarlo.
+  const keepsType =
+    Boolean(expedient?.tipoTramiteId) && procedureTypeId === expedient?.tipoTramiteId
+  const missingCurrentType =
+    expedient?.tipoTramiteId && !procedureTypes.some((item) => item.id === expedient.tipoTramiteId)
+      ? expedient
       : undefined
+  const extensionDays = expedient?.diasAmpliacion ?? 0
+  // Sin cambiar el tipo se respeta el término con que se registró (src/lib/expedient-edit.ts).
+  const responseDays =
+    keepsType && expedient?.diasTermino !== undefined
+      ? expedient.diasTermino
+      : selectedType?.diasRespuesta
+  const keepsDeadline =
+    keepsType &&
+    Boolean(expedient?.fechaLimite) &&
+    filingDate === (expedient && toDateKey(expedient.fechaRadicado.toDate()))
+  const timeline =
+    keepsDeadline && expedient?.fechaLimite
+      ? {
+          fechaLimite: expedient.fechaLimite.toDate(),
+          diasRestantes: expedient.diasRestantes ?? 0,
+        }
+      : filingDate && responseDays !== undefined
+        ? calculateExpedientTimeline(
+            filingDate,
+            responseDays + extensionDays,
+            new Date(),
+            configuration?.diasFestivos,
+          )
+        : undefined
 
   useEffect(() => {
     form.reset(getDefaultValues(expedient, ownDependency))
@@ -326,9 +347,24 @@ export function ExpedientForm({
         description="El tipo de trámite define los días hábiles de respuesta."
       >
         <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Tipo de trámite" required error={errors.tipoTramiteId?.message}>
+          <Field
+            label="Tipo de trámite"
+            required
+            error={errors.tipoTramiteId?.message}
+            hint={
+              missingCurrentType && !loadingTypes
+                ? 'Este tipo de trámite ya no está activo; el expediente lo conserva. Para nuevos expedientes elige otro.'
+                : undefined
+            }
+          >
             <Select {...form.register('tipoTramiteId')}>
               <option value="">Selecciona el trámite</option>
+              {missingCurrentType && (
+                <option value={missingCurrentType.tipoTramiteId}>
+                  {missingCurrentType.tipoTramite ?? 'Tipo de trámite actual'}
+                  {loadingTypes ? '' : ' (inactivo)'}
+                </option>
+              )}
               {procedureTypes.map((type) => (
                 <option key={type.id} value={type.id}>
                   {type.nombre} · {type.diasRespuesta} días hábiles
@@ -365,7 +401,7 @@ export function ExpedientForm({
                 Fecha límite: <span>{formatLongDate(timeline.fechaLimite)}</span>
               </p>
               <p className="mt-0.5 text-muted-foreground">
-                {selectedType?.diasRespuesta} días hábiles
+                {responseDays} días hábiles
                 {extensionDays ? ` + ${extensionDays} de ampliación` : ''}, sin sábados, domingos ni
                 festivos de Colombia. {describeRemainingDays(timeline.diasRestantes)}.
               </p>

@@ -10,6 +10,8 @@ export interface EditableSnapshot {
   fechaRecibido?: string
   medioIngreso?: string
   tipoTramite?: string
+  /** yyyy-mm-dd; cambia solo si se recalculó el término. */
+  fechaLimite?: string
   asunto?: string
   responsable?: string
   prioridad?: string
@@ -67,6 +69,7 @@ export function describeExpedientChanges(
   compare('Fecha de recibido', before.fechaRecibido, after.fechaRecibido)
   compare('Medio de ingreso', before.medioIngreso, after.medioIngreso)
   compare('Tipo de trámite', before.tipoTramite, after.tipoTramite)
+  compare('Fecha límite', before.fechaLimite, after.fechaLimite)
   compare('Responsable', before.responsable, after.responsable)
   compare('Prioridad', before.prioridad, after.prioridad)
   if ((before.asunto?.trim() ?? '') !== (after.asunto?.trim() ?? ''))

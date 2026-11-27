@@ -24,10 +24,9 @@ import { matchesCorrespondence, type CorrespondenceClass } from '@/lib/correspon
 import { matchesDependency } from '@/lib/dependencies'
 import { canManageExpedient, isSupervisor } from '@/lib/permissions'
 import { archiveExpedient, createExpedient, updateExpedient } from '@/services/expedient.service'
+import { invalidateExpedientQueries } from '@/features/expedients/expedient-queries'
 import type { Expedient, ExpedientFormData } from '@/types/expedient'
 import { EXPEDIENT_PRIORITIES, EXPEDIENT_STATUSES } from '@/types/expedient'
-
-const AFFECTED_QUERIES = ['expedients', 'work-tray', 'historical-expedients', 'expedient']
 
 export function ExpedientsPage() {
   const { user, profile, hasRole } = useAuth()
@@ -60,8 +59,7 @@ export function ExpedientsPage() {
     setParams(next, { replace: true })
   }
 
-  const refresh = () =>
-    Promise.all(AFFECTED_QUERIES.map((key) => queryClient.invalidateQueries({ queryKey: [key] })))
+  const refresh = () => invalidateExpedientQueries(queryClient)
 
   const closeForm = () => {
     setEditing(undefined)

@@ -144,11 +144,21 @@ export const EMPTY_ACTUATION_INPUT: ActuationInput = {
   notes: '',
 }
 
+/**
+ * Fechas contra las que se validan los radicados del paso (yyyy-mm-dd): la radicación de entrada
+ * y hoy. Sin ellas no se valida ese límite (pruebas antiguas, datos incompletos).
+ */
+export interface DateContext {
+  entryDate?: string
+  today?: string
+}
+
 /** Primer dato pendiente de diligenciar en el paso, o null si está completo. */
 function getMissingInput(
   status: ExpedientStatus,
   input: ActuationInput,
   correspondenceClass: CorrespondenceClass,
+  dates: DateContext = {},
 ): string | null {
   const step = getStepDefinition(status)
   if (step.requiresSignature && !input.signed) return 'Confirma que el formato físico fue firmado.'
@@ -175,9 +185,15 @@ function getMissingInput(
       correspondenceClass,
     )
     if (error) return error
+    if (dates.today && input.filingDate > dates.today)
+      return 'La fecha del radicado no puede ser futura.'
+    if (dates.entryDate && input.filingDate < dates.entryDate)
+      return 'La fecha del radicado no puede ser anterior a la radicación del expediente.'
+    if (input.sentDate && input.sentDate < input.filingDate)
+      return 'La fecha de envío no puede ser anterior a la del radicado.'
+    if (dates.today && input.sentDate && input.sentDate > dates.today)
+      return 'La fecha de envío no puede ser futura.'
   }
-  if (step.requiresFiling && input.sentDate && input.sentDate < input.filingDate)
-    return 'La fecha de envío no puede ser anterior a la del radicado.'
   return null
 }
 
@@ -187,11 +203,12 @@ export function getMissingRequirement(
   input: ActuationInput,
   documents: Pick<WorkflowDocument, 'tipo'>[],
   correspondenceClass: CorrespondenceClass = 'Externa',
+  dates: DateContext = {},
 ): string | null {
   const document = getStepDefinition(status).document
   if (document && !documents.some((item) => item.tipo === document.type))
     return 'Asocia el documento requerido en OneDrive.'
-  return getMissingInput(status, input, correspondenceClass)
+  return getMissingInput(status, input, correspondenceClass, dates)
 }
 
 export type Actuation =
@@ -211,9 +228,10 @@ export type Actuation =
 export function planActuation(
   expedient: Pick<Expedient, 'estado' | 'trasladoPorCompetencia' | 'funcionarioAsignado' | 'clase'>,
   input: ActuationInput,
+  dates: DateContext = {},
 ): Actuation {
   const status = expedient.estado
-  const missing = getMissingInput(status, input, getCorrespondenceClass(expedient))
+  const missing = getMissingInput(status, input, getCorrespondenceClass(expedient), dates)
   if (missing) throw new Error(missing)
   const notes = input.notes.trim()
 

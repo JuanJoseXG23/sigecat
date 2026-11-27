@@ -151,6 +151,37 @@ test('el radicado guarda la fecha de envío y quién respondió si fue otro comp
   )
 })
 
+test('la fecha del radicado no es futura ni anterior a la radicación', () => {
+  const dates = { entryDate: '2026-10-01', today: '2026-10-05' }
+  const missing = (values: Partial<ActuationInput>) =>
+    getMissingRequirement(
+      'Radicado de salida',
+      input({ ...filing, ...values }),
+      [{ tipo: 'RADICADO_SALIDA' }],
+      'Externa',
+      dates,
+    )
+  assert.equal(missing({}), null)
+  assert.equal(
+    missing({ filingNumber: '20262000100', filingDate: '2026-10-06' }),
+    'La fecha del radicado no puede ser futura.',
+  )
+  assert.equal(
+    missing({ filingNumber: '20262000100', filingDate: '2026-09-30' }),
+    'La fecha del radicado no puede ser anterior a la radicación del expediente.',
+  )
+  assert.equal(missing({ sentDate: '2026-10-06' }), 'La fecha de envío no puede ser futura.')
+  assert.throws(
+    () =>
+      planActuation(
+        standard('Radicado de salida'),
+        input({ ...filing, filingDate: '2026-10-06' }),
+        dates,
+      ),
+    /futura/,
+  )
+})
+
 test('el flujo de traslado recorre todos sus pasos', () => {
   const step = (status: ExpedientStatus, values: Partial<ActuationInput> = {}) =>
     planActuation(transfer(status), input(values)) as { action: string; nextStatus: string }

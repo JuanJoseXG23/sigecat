@@ -106,6 +106,8 @@ export function getTransferError(input: TransferInput, context: TransferContext)
     )
     if (error) return `Radicado del oficio: ${error}`
     if (input.filingDate > today) return 'La fecha del radicado no puede ser futura.'
+    if (input.filingDate < context.entryDate)
+      return 'La fecha del radicado no puede ser anterior a la radicación del expediente.'
   }
   if (hasDocument(input)) {
     const parsed = parseDocumentLink(input.documentName, input.documentUrl, input.folios)

@@ -1,4 +1,5 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { invalidateExpedientQueries } from '@/features/expedients/expedient-queries'
 import { addExpedientWorkflowDocument } from '@/services/expedient.service'
 import type { WorkflowDocumentPayload } from '@/types/expedient'
 
@@ -18,14 +19,6 @@ export function useAddExpedientWorkflowDocument() {
       userId: string
       userName: string
     }) => addExpedientWorkflowDocument(expedientId, documentData, userId, userName),
-    onSuccess: (_, { expedientId }) => {
-      client.invalidateQueries({ queryKey: ['expedient', expedientId] })
-      client.invalidateQueries({ queryKey: ['expedient-history', expedientId] })
-      client.invalidateQueries({ queryKey: ['expedients'] })
-      client.invalidateQueries({ queryKey: ['work-tray'] })
-      client.invalidateQueries({ queryKey: ['historical-expedients'] })
-      client.invalidateQueries({ queryKey: ['filings'] })
-      client.invalidateQueries({ queryKey: ['documents-library'] })
-    },
+    onSuccess: () => invalidateExpedientQueries(client),
   })
 }
