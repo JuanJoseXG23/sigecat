@@ -188,13 +188,60 @@ service cloud.firestore {
             isValidTransfer(request.resource.data)));
     }
 
+    // How a Funcionario closes through the workflow (src/lib/expedient-workflow.ts and
+    // src/lib/late-registration.ts): Archivo (Finalizado) always registers a new outgoing
+    // filing number in the same write; Sin actuación only from Asignado or En respuesta.
+    function isAllowedWorkflowClosing() {
+      let data = request.resource.data;
+      return isSupervisor() || data.estado == resource.data.estado ||
+        ((data.estado != 'Archivo (Finalizado)' ||
+            (data.get('numeroRadicadoActuacion', '') is string &&
+              data.get('numeroRadicadoActuacion', '').size() > 0 &&
+              data.numeroRadicadoActuacion != resource.data.get('numeroRadicadoActuacion', null))) &&
+          (data.estado != 'Sin actuación' || resource.data.estado in ['Asignado', 'En respuesta']));
+    }
+
+    // The assignee must be an active user of the directory, which is where the assignee
+    // pickers come from (src/hooks/use-assignable-officials.ts).
+    function assigneeIsActiveUser(data) {
+      return data.get('funcionarioAsignado', null) == null ||
+        (exists(/databases/$(database)/documents/directorioUsuarios/$(data.funcionarioAsignado.uid)) &&
+          get(/databases/$(database)/documents/directorioUsuarios/$(data.funcionarioAsignado.uid)).data.get('activo', false) == true);
+    }
+
+    // The batch that writes a dependent document (filing, assignment email) also writes
+    // the expedient: its fechaActualizacion is this request's server time.
+    function writesExpedientInBatch(expedientId) {
+      return expedientId is string &&
+        existsAfter(expedientPath(expedientId)) &&
+        getAfter(expedientPath(expedientId)).data.get('fechaActualizacion', null) == request.time;
+    }
+
+    // Mirrors FilingRecord and registerFiling in src/services/filing.service.ts.
+    function isValidNewFiling(filingId) {
+      let data = request.resource.data;
+      return data.keys().hasOnly(['numero', 'fecha', 'fechaEnvio', 'tipo', 'expedienteId',
+          'expedienteRadicado', 'solicitante', 'responsable', 'estado', 'observaciones',
+          'documentoUrl', 'documentoNombre', 'registroTardio', 'id', 'creadoEn']) &&
+        data.get('id', '') == filingId &&
+        data.get('numero', '') is string && data.numero.size() > 0 &&
+        data.get('fecha', '') is string && data.fecha.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') &&
+        data.get('tipo', '') in ['Salida', 'Traslado', 'Ampliación de plazo', 'Transferencia'] &&
+        data.get('creadoEn', null) == request.time &&
+        writesExpedientInBatch(data.expedienteId);
+    }
+
     match /usuarios/{userId} {
       allow get: if signedInWithActiveProfile() &&
         (request.auth.uid == userId || isAdministrator());
       // Everyone else reads directorioUsuarios, which omits email and job details.
       allow list: if isAdministrator();
       allow create, delete: if isAdministrator();
-      allow update: if isAdministrator() ||
+      // An Administrator never changes their own role or deactivates themselves, so the
+      // system cannot be left without one by accident.
+      allow update: if (isAdministrator() &&
+          !(request.auth.uid == userId &&
+            request.resource.data.diff(resource.data).affectedKeys().hasAny(['rol', 'activo']))) ||
         (signedInWithActiveProfile() && request.auth.uid == userId &&
           request.resource.data.diff(resource.data).affectedKeys()
             .hasOnly(['ultimoIngreso']));
@@ -229,6 +276,7 @@ service cloud.firestore {
         (isSupervisor() ||
           request.resource.data.dependencia == profile().get('dependencia', 'catastro')) &&
         hasValidParticipants(request.resource.data) &&
+        assigneeIsActiveUser(request.resource.data) &&
         claimsEntryFiling(expedientId, request.resource.data.numeroRadicado);
       // ultimaAlertaVencimiento is written only by Apps Script, which uses IAM
       // credentials and is therefore not subject to these rules.
@@ -259,6 +307,10 @@ service cloud.firestore {
           isAdministrator() ||
           (resource.data.get('transferencia', null) == null &&
             isValidTransfer(request.resource.data))) &&
+        // Editing without touching the assignee keeps working even if they became inactive.
+        (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['funcionarioAsignado']) ||
+          assigneeIsActiveUser(request.resource.data)) &&
+        isAllowedWorkflowClosing() &&
         isAllowedActivoChange();
       allow delete: if false;
 
@@ -268,9 +320,13 @@ service cloud.firestore {
         // a new expedient's history is written by whoever registers it.
         // A note (src/lib/expedient-notes.ts) is the exception: whoever reads the expedient
         // and is an operational user may add one, even if they no longer act on it.
+        // Every entry carries the server time: the history cannot be backdated.
         allow create: if isOperationalUser() &&
           request.resource.data.usuario == request.auth.uid &&
-          ((existsAfter(expedientPath(expedientId)) &&
+          ((request.resource.data.keys().hasOnly(['usuario', 'accion', 'detalle', 'fecha', 'orden']) &&
+            request.resource.data.get('accion', null) is string &&
+            request.resource.data.get('fecha', null) == request.time &&
+            existsAfter(expedientPath(expedientId)) &&
             (exists(expedientPath(expedientId))
               ? canManageExpedient(get(expedientPath(expedientId)).data)
               : getAfter(expedientPath(expedientId)).data.creadoPor == request.auth.uid)) ||
@@ -328,7 +384,10 @@ service cloud.firestore {
       allow create: if isOperationalUser() &&
         request.resource.data.expedienteId is string &&
         existsAfter(expedientPath(request.resource.data.expedienteId)) &&
-        canManageExpedient(get(expedientPath(request.resource.data.expedienteId)).data);
+        canManageExpedient(get(expedientPath(request.resource.data.expedienteId)).data) &&
+        // Supervisors correcting a number copy the old record (correctFiling), legacy fields
+        // included; everyone else writes the exact shape, together with the expedient.
+        (isSupervisor() || isValidNewFiling(filingId));
       // Supervisors correct the date in place; a corrected number is a new document
       // (its id includes the number) plus the deletion of the old one. When the entry
       // filing number of the expedient changes, its copy here follows it.
@@ -358,6 +417,8 @@ service cloud.firestore {
         request.resource.data.solicitadoPor == request.auth.uid &&
         request.resource.data.estado == 'Pendiente' &&
         request.resource.data.fechaSolicitud == request.time &&
+        // Only alongside the write that assigns the expedient (same batch).
+        writesExpedientInBatch(request.resource.data.expedienteId) &&
         getAfter(expedientPath(request.resource.data.expedienteId))
           .data.funcionarioAsignado.uid == request.resource.data.destinatarioUid;
       allow get, list, update, delete: if false;

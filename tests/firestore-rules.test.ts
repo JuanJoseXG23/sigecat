@@ -70,8 +70,16 @@ beforeEach(async () => {
   await env.clearFirestore()
   await env.withSecurityRulesDisabled(async (context) => {
     const db = context.firestore()
-    for (const [uid, data] of Object.entries(users))
+    for (const [uid, data] of Object.entries(users)) {
       await setDoc(doc(db, 'usuarios', uid), { activo: true, ...data })
+      // Copia del directorio, de donde salen los responsables asignables.
+      await setDoc(doc(db, 'directorioUsuarios', uid), {
+        uid,
+        nombreCompleto: uid,
+        rol: data.rol,
+        activo: 'activo' in data ? data.activo : true,
+      })
+    }
     await setDoc(doc(db, 'expedientes/e1'), anaExpedient)
     await setDoc(doc(db, 'radicadosEntrada/20261000001'), { expedienteId: 'e1' })
     await setDoc(doc(db, 'expedientes/e2'), {
@@ -142,7 +150,12 @@ function createBatch(db: Firestore, overrides: Record<string, unknown> = {}, cla
   batch.set(doc(db, 'expedientes/e9'), data)
   if (claim)
     batch.set(doc(db, 'radicadosEntrada', String(data.numeroRadicado)), { expedienteId: 'e9' })
-  batch.set(doc(db, 'expedientes/e9/historial/h'), { usuario: data.creadoPor, accion: 'Creación' })
+  batch.set(doc(db, 'expedientes/e9/historial/h'), {
+    usuario: data.creadoPor,
+    accion: 'Creación',
+    detalle: '',
+    fecha: serverTimestamp(),
+  })
   return batch.commit()
 }
 
@@ -238,16 +251,241 @@ test('el índice de radicados de entrada no se lista ni se falsea', async () => 
   await assertFails(deleteDoc(doc(as('ana'), 'radicadosEntrada/20261000001')))
 })
 
+/** Entrada de historial como la arma registerExpedientHistory. */
+const historyEntry = (user: string, data: Record<string, unknown> = {}) => ({
+  usuario: user,
+  accion: 'Registró radicado de salida',
+  detalle: '',
+  fecha: serverTimestamp(),
+  ...data,
+})
+
+/** Radicado como lo arma registerFiling, en el mismo lote que actualiza el expediente. */
+function filingBatch(
+  user: UserKey,
+  filing: Record<string, unknown> = {},
+  expedient: Record<string, unknown> | null = {},
+) {
+  const db = as(user)
+  const batch = writeBatch(db)
+  if (expedient)
+    batch.update(doc(db, 'expedientes/e1'), {
+      fechaActualizacion: serverTimestamp(),
+      participantes: arrayUnion(user),
+      ...expedient,
+    })
+  batch.set(doc(db, 'radicados/e1_20262000099'), {
+    id: 'e1_20262000099',
+    numero: '20262000099',
+    fecha: '2026-10-02',
+    tipo: 'Salida',
+    expedienteId: 'e1',
+    expedienteRadicado: '20261000001',
+    solicitante: 'Pedro',
+    responsable: 'Ana',
+    estado: 'Archivo (Finalizado)',
+    observaciones: 'Radicado 20262000099.',
+    creadoEn: serverTimestamp(),
+    ...filing,
+  })
+  return batch.commit()
+}
+
 test('solo escribe historial y radicados quien puede gestionar el expediente', async () => {
   const history = (user: UserKey) =>
-    setDoc(doc(as(user), 'expedientes/e1/historial/n'), { usuario: user, accion: 'x' })
+    setDoc(doc(as(user), 'expedientes/e1/historial/n'), historyEntry(user))
   await assertSucceeds(history('ana'))
   await assertFails(history('luis'))
   await assertFails(history('tesoreria'))
-  const filing = (user: UserKey) =>
-    setDoc(doc(as(user), 'radicados/e1_20262000099'), { expedienteId: 'e1', numero: '20262000099' })
-  await assertSucceeds(filing('ana'))
-  await assertFails(filing('luis'))
+  await assertSucceeds(filingBatch('ana'))
+  await assertFails(filingBatch('luis'))
+})
+
+test('el historial lleva la hora del servidor y su forma exacta', async () => {
+  const history = (data: Record<string, unknown>) =>
+    setDoc(doc(as('ana'), 'expedientes/e1/historial/n'), historyEntry('ana', data))
+  await assertFails(history({ fecha: new Date('2020-01-01') }))
+  await assertFails(history({ extra: true }))
+  await assertFails(history({ accion: 7 }))
+  // La forma del Worker (sin orden) y la segunda entrada de un lote (con orden).
+  await assertSucceeds(history({}))
+  await assertSucceeds(
+    setDoc(doc(as('ana'), 'expedientes/e1/historial/n2'), historyEntry('ana', { orden: 1 })),
+  )
+})
+
+test('un radicado nuevo tiene forma fija y va junto con su expediente', async () => {
+  // Suelto, sin escribir el expediente en el mismo lote.
+  await assertFails(filingBatch('ana', {}, null))
+  await assertFails(filingBatch('ana', { extra: true }))
+  await assertFails(filingBatch('ana', { fecha: '02/10/2026' }))
+  await assertFails(filingBatch('ana', { tipo: 'Otro' }))
+  await assertFails(filingBatch('ana', { id: 'e1_otro' }))
+  await assertFails(
+    filingBatch('ana', { numero: '20261000001', fecha: '1999-01-01', creadoEn: new Date() }),
+  )
+  await assertSucceeds(filingBatch('ana', { fechaEnvio: '2026-10-03', registroTardio: true }))
+})
+
+test('un supervisor corrige un radicado copiando el registro anterior', async () => {
+  const db = as('coordinator')
+  await assertSucceeds(
+    setDoc(doc(db, 'radicados/e1_20262000100'), {
+      id: 'e1_20262000100',
+      numero: '20262000100',
+      fecha: '2026-10-02',
+      tipo: 'Salida',
+      expedienteId: 'e1',
+      municipio: 'Girardota',
+      creadoEn: new Date('2026-10-02'),
+      editadoPor: 'coordinator',
+    }),
+  )
+})
+
+test('el aviso de asignación solo sale con la escritura que asigna', async () => {
+  const notice = (user: UserKey, withExpedient: boolean) => {
+    const db = as(user)
+    const batch = writeBatch(db)
+    if (withExpedient)
+      batch.update(doc(db, 'expedientes/e1'), {
+        funcionarioAsignado: { uid: 'luis', nombreCompleto: 'Luis' },
+        fechaActualizacion: serverTimestamp(),
+        participantes: arrayUnion(user, 'luis'),
+      })
+    batch.set(doc(db, 'notificacionesAsignacion/x'), {
+      expedienteId: 'e1',
+      destinatarioUid: withExpedient ? 'luis' : 'ana',
+      solicitadoPor: user,
+      estado: 'Pendiente',
+      fechaSolicitud: serverTimestamp(),
+    })
+    return batch.commit()
+  }
+  await assertFails(notice('luis', false))
+  await assertFails(notice('ana', false))
+  await assertSucceeds(notice('ana', true))
+})
+
+test('el responsable es un usuario activo del directorio', async () => {
+  const assign = (uid: string) =>
+    updateDoc(doc(as('ana'), 'expedientes/e1'), {
+      funcionarioAsignado: { uid, nombreCompleto: uid },
+      participantes: arrayUnion('ana', uid),
+    })
+  await assertFails(assign('inventado'))
+  await assertFails(assign('inactive'))
+  await assertSucceeds(assign('luis'))
+  await assertFails(
+    createBatch(as('ana'), {
+      funcionarioAsignado: { uid: 'inventado', nombreCompleto: 'X' },
+      participantes: ['ana', 'inventado'],
+    }),
+  )
+})
+
+test('editar un expediente cuyo responsable quedó inactivo sigue funcionando', async () => {
+  await env.withSecurityRulesDisabled((context) =>
+    updateDoc(doc(context.firestore(), 'directorioUsuarios/ana'), { activo: false }),
+  )
+  // Ana ya no está activa en el directorio, pero el coordinador corrige otro dato.
+  await assertSucceeds(
+    updateDoc(doc(as('coordinator'), 'expedientes/e1'), {
+      funcionarioAsignado: { uid: 'ana', nombreCompleto: 'Ana' },
+      asunto: 'Corregido',
+      participantes: arrayUnion('coordinator'),
+    }),
+  )
+})
+
+test('el Funcionario finaliza solo registrando un radicado nuevo', async () => {
+  await env.withSecurityRulesDisabled((context) =>
+    updateDoc(doc(context.firestore(), 'expedientes/e1'), {
+      estado: 'Radicado de salida',
+      numeroRadicadoActuacion: '20262000050',
+    }),
+  )
+  const close = (user: UserKey, data: Record<string, unknown>) =>
+    updateDoc(doc(as(user), 'expedientes/e1'), {
+      estado: 'Archivo (Finalizado)',
+      activo: false,
+      participantes: arrayUnion(user),
+      ...data,
+    })
+  await assertFails(close('ana', {}))
+  await assertFails(close('ana', { numeroRadicadoActuacion: '20262000050' }))
+  await assertFails(close('ana', { numeroRadicadoActuacion: '' }))
+  await assertSucceeds(close('coordinator', {}))
+})
+
+test('el Funcionario finaliza con un radicado nuevo', async () => {
+  await assertSucceeds(
+    updateDoc(doc(as('ana'), 'expedientes/e1'), {
+      estado: 'Archivo (Finalizado)',
+      activo: false,
+      numeroRadicadoActuacion: '20262000051',
+      participantes: arrayUnion('ana'),
+    }),
+  )
+})
+
+test('sin actuación solo desde Asignado o En respuesta', async () => {
+  await env.withSecurityRulesDisabled((context) =>
+    updateDoc(doc(context.firestore(), 'expedientes/e1'), { estado: 'Radicado de salida' }),
+  )
+  const close = (user: UserKey) =>
+    updateDoc(doc(as(user), 'expedientes/e1'), {
+      estado: 'Sin actuación',
+      activo: false,
+      participantes: arrayUnion(user),
+    })
+  await assertFails(close('ana'))
+  await assertSucceeds(close('coordinator'))
+})
+
+test('el Administrador no se quita su rol ni se desactiva', async () => {
+  const self = (data: Record<string, unknown>) =>
+    updateDoc(doc(as('admin'), 'usuarios/admin'), data)
+  await assertFails(self({ rol: 'Funcionario' }))
+  await assertFails(self({ activo: false }))
+  await assertSucceeds(self({ nombreCompleto: 'Admin Nuevo', rol: 'Administrador' }))
+  await assertSucceeds(updateDoc(doc(as('admin'), 'usuarios/ana'), { rol: 'Coordinador' }))
+})
+
+test('el lote completo del registro tardío cabe en el límite de accesos de las reglas', async () => {
+  // Expediente + 8 entradas de historial + 2 radicados + aviso de asignación.
+  const db = as('ana')
+  const batch = writeBatch(db)
+  batch.update(doc(db, 'expedientes/e1'), {
+    estado: 'Archivo (Finalizado)',
+    activo: false,
+    numeroRadicadoActuacion: '20262000061',
+    trasladoPorCompetencia: true,
+    responsableExterno: 'Planeación',
+    funcionarioAsignado: { uid: 'luis', nombreCompleto: 'Luis' },
+    fechaActualizacion: serverTimestamp(),
+    fechaCierre: serverTimestamp(),
+    participantes: arrayUnion('ana', 'luis'),
+  })
+  for (let order = 0; order < 8; order += 1)
+    batch.set(
+      doc(db, `expedientes/e1/historial/t${order}`),
+      historyEntry('ana', order ? { orden: order } : {}),
+    )
+  for (const [number, tipo] of [
+    ['20262000060', 'Traslado'],
+    ['20262000061', 'Salida'],
+  ])
+    batch.set(doc(db, `radicados/e1_${number}`), {
+      id: `e1_${number}`,
+      numero: number,
+      fecha: '2026-10-02',
+      tipo,
+      expedienteId: 'e1',
+      registroTardio: true,
+      creadoEn: serverTimestamp(),
+    })
+  await assertSucceeds(batch.commit())
 })
 
 test('una nota la deja quien ve el expediente y es usuario operativo, aunque no lo gestione', async () => {
@@ -575,6 +813,7 @@ test('el lote completo de la transferencia (expediente, historial y radicado) se
       usuario: 'Ana',
       fechaRegistro: serverTimestamp(),
     },
+    fechaActualizacion: serverTimestamp(),
     participantes: arrayUnion('ana'),
   })
   batch.set(doc(db, 'expedientes/e1/historial/t1'), {
@@ -590,6 +829,7 @@ test('el lote completo de la transferencia (expediente, historial y radicado) se
     tipo: 'Transferencia',
     expedienteId: 'e1',
     estado: 'Transferido',
+    creadoEn: serverTimestamp(),
   })
   await assertSucceeds(batch.commit())
 })
@@ -633,7 +873,12 @@ function analysisBatch(user: UserKey, data = analysis(user)) {
   const db = as(user)
   const batch = writeBatch(db)
   batch.set(doc(db, 'expedientes/e1/analisisIA/a9'), data)
-  batch.set(doc(db, 'expedientes/e1/historial/ia9'), { usuario: user, accion: 'Análisis IA' })
+  batch.set(doc(db, 'expedientes/e1/historial/ia9'), {
+    usuario: user,
+    accion: 'Análisis IA',
+    detalle: 'Analizó «peticion.pdf»',
+    fecha: serverTimestamp(),
+  })
   return batch.commit()
 }
 
