@@ -25,6 +25,8 @@ function setup(
     ai?: Partial<AssistantAI>
     /** KV sin cuota de escritura: `put` falla. */
     counterFails?: boolean
+    /** Firestore rechaza el guardado. */
+    commitFails?: boolean
     docs?: Record<string, Record<string, unknown>>
   } = {},
 ) {
@@ -90,7 +92,10 @@ function setup(
         return docs.get(path) ?? null
       },
       listDocuments: async () => [],
-      commit: async (writes) => void commits.push(writes),
+      commit: async (writes) => {
+        if (overrides.commitFails) throw new HttpError(503, 'Firestore no responde.')
+        commits.push(writes)
+      },
     }),
     ai: () => ai,
     limits: () => limits,
@@ -173,8 +178,63 @@ test('si el modelo no entrega un análisis válido no se guarda ni se cobra el c
   })
   assert.equal(await status(routes['/analizar'](analyzeRequest('tok-ana'), env)), 502)
   assert.equal(commits.length, 0)
-  assert.equal(counters.size, 0)
+  // El uso se apartó antes de llamar a Claude y se devolvió al fallar.
+  assert.equal(counters.get('analisis:ana:2026-11-03'), '0')
   assert.deepEqual(calls.deleted, ['file-1'])
+})
+
+test('si Claude falla en una pregunta se devuelve el cupo', async () => {
+  const { routes, env, commits, counters } = setup({
+    ai: {
+      answer: async () => {
+        throw new HttpError(502, 'No se pudo responder; intenta de nuevo.')
+      },
+    },
+  })
+  counters.set('pregunta:ana:2026-11-03', '5')
+  const ask = routes['/preguntar'](askRequest('tok-ana', '¿Qué norma aplica?'), env)
+  assert.equal(await status(ask), 502)
+  assert.equal(commits.length, 0)
+  assert.equal(counters.get('pregunta:ana:2026-11-03'), '5')
+})
+
+test('si el guardado en Firestore falla se devuelve el cupo', async () => {
+  const { routes, env, counters } = setup({ commitFails: true })
+  assert.equal(await status(routes['/analizar'](analyzeRequest('tok-ana'), env)), 503)
+  assert.equal(counters.get('analisis:ana:2026-11-03'), '0')
+})
+
+test('el cupo se aparta antes de llamar a Claude', async () => {
+  let duringCall: string | undefined
+  const { routes, env, counters } = setup({
+    ai: {
+      answer: async () => {
+        duringCall = counters.get('pregunta:ana:2026-11-03')
+        return { text: 'Listo.', usage: { entrada: 1, salida: 1, cache: 0 } }
+      },
+    },
+  })
+  const response = await routes['/preguntar'](askRequest('tok-ana', '¿Qué norma aplica?'), env)
+  assert.equal(response.status, 200)
+  assert.equal(duringCall, '1')
+  assert.equal(counters.get('pregunta:ana:2026-11-03'), '1')
+})
+
+test('con las preguntas agotadas se responde 429 con el mensaje de siempre', async () => {
+  const { routes, env, counters, commits } = setup()
+  counters.set('pregunta:ana:2026-11-03', '60')
+  const error = await routes['/preguntar'](askRequest('tok-ana', '¿Qué norma aplica?'), env).then(
+    () => undefined,
+    (reason: unknown) => reason,
+  )
+  assert.ok(error instanceof HttpError)
+  assert.equal(error.status, 429)
+  assert.match(
+    error.message,
+    /^Llegaste al límite de \d+ preguntas de hoy\. Se reinicia a medianoche\.$/,
+  )
+  assert.equal(counters.get('pregunta:ana:2026-11-03'), '60')
+  assert.equal(commits.length, 0)
 })
 
 test('el análisis queda guardado con su historial y el archivo se borra', async () => {

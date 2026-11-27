@@ -54,6 +54,7 @@ Medición: _pendiente del primer análisis real._
 ## Cupo diario y KV
 
 El cupo por usuario se cuenta en Workers KV, cuyo plan gratuito admite **1.000 escrituras al día**
-para toda la cuenta (una por análisis o pregunta exitosa). Si se agotan, el resultado igual se
+para toda la cuenta. Cada uso se aparta antes de llamar a Claude (una escritura) y, si Claude o el
+guardado fallan, se devuelve (otra escritura). Si las escrituras se agotan, el resultado igual se
 guarda y se entrega, pero ese día deja de contarse el cupo; el tope real sigue siendo el límite de
 gasto de la Consola de Anthropic.

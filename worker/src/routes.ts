@@ -16,7 +16,7 @@ import type { AnalysisOutput } from './claude'
 import { HttpError } from './errors'
 import type { FirestoreClient } from './firestore'
 import type { Env, Route } from './index'
-import { checkLimit, countUse, type CounterStore, type UsageKind } from './limits'
+import { releaseUse, reserveUse, type CounterStore, type UsageKind } from './limits'
 import { buildExpedientContext, buildQuestionMessages, buildSystem } from './prompts'
 import type Anthropic from '@anthropic-ai/sdk'
 
@@ -118,19 +118,6 @@ async function loadManual(
 }
 
 /**
- * Suma el uso sin poner en riesgo el resultado ya guardado: si KV falla (el plan gratuito
- * admite 1.000 escrituras al día), se registra y la respuesta sigue siendo un éxito. Así nadie
- * repite, y paga dos veces, un análisis que sí quedó.
- */
-async function countSafely(...args: Parameters<typeof countUse>): Promise<void> {
-  try {
-    await countUse(...args)
-  } catch (error) {
-    console.error('No se contó el uso', error)
-  }
-}
-
-/**
  * Comprueba tipo, tamaño y la firma `%PDF-` mirando solo el primer fragmento, sin decodificar
  * el archivo. Ojo: el SDK (`toFile` en ai.ts) sí junta el PDF en memoria antes de subirlo; el
  * costo de CPU de eso se mide al publicar (worker/README.md).
@@ -186,8 +173,31 @@ async function withUploadedPdf<T>(
 }
 
 export function createRoutes(deps: Deps): Record<string, Route> {
-  async function guard(env: Env, uid: string, kind: UsageKind, limit: number) {
-    await checkLimit(deps.limits(env), uid, kind, limit, deps.now())
+  /**
+   * Aparta un uso del cupo antes de gastar en Claude (sin cupo, 429) y ejecuta `work`. Si Claude
+   * o el guardado fallan, el uso se devuelve: solo cuenta lo que quedó entregado. Si KV falla al
+   * devolverlo se registra y se relanza el error original.
+   */
+  async function withQuota<T>(
+    env: Env,
+    uid: string,
+    kind: UsageKind,
+    limit: number,
+    work: () => Promise<T>,
+  ): Promise<T> {
+    const store = deps.limits(env)
+    // La misma fecha al apartar y al devolver, aunque la solicitud cruce la medianoche.
+    const now = deps.now()
+    const reserved = await reserveUse(store, uid, kind, limit, now)
+    try {
+      return await work()
+    } catch (error) {
+      if (reserved)
+        await releaseUse(store, uid, kind, now).catch((releaseError: unknown) =>
+          console.error('No se devolvió el uso', releaseError),
+        )
+      throw error
+    }
   }
 
   const analyze: Route = async (request, env) => {
@@ -198,53 +208,53 @@ export function createRoutes(deps: Deps): Record<string, Route> {
     const body = await pdfBody(request)
     const expedient = await managedExpedient(db, profile, expedientId)
     const config = await loadConfig(db)
-    await guard(env, uid, 'analisis', config.limiteAnalisisDiario)
-    const manual = await loadManual(
-      db,
-      config.partesManual,
-      expedient.tipoTramiteId as string | undefined,
-    )
-    const system = buildSystem(config.instruccionesBase, manual)
-    const ai = deps.ai(env)
-    const { analysis, usage } = await withUploadedPdf(ai, body, name, (fileId) =>
-      ai.analyze({
-        model: config.modelo,
-        effort: config.esfuerzo,
-        system,
-        expedientContext: buildExpedientContext(expedient),
-        fileId,
-      }),
-    )
-    const analysisId = deps.newId()
-    await db.commit([
-      {
-        create: {
-          path: `expedientes/${expedientId}/analisisIA/${analysisId}`,
-          data: {
-            ...analysis,
-            documentoNombre: name,
-            modelo: config.modelo,
-            versionManual: config.versionManual,
-            uso: usage,
-            solicitadoPor: { uid, nombreCompleto: profile.nombreCompleto },
+    return withQuota(env, uid, 'analisis', config.limiteAnalisisDiario, async () => {
+      const manual = await loadManual(
+        db,
+        config.partesManual,
+        expedient.tipoTramiteId as string | undefined,
+      )
+      const system = buildSystem(config.instruccionesBase, manual)
+      const ai = deps.ai(env)
+      const { analysis, usage } = await withUploadedPdf(ai, body, name, (fileId) =>
+        ai.analyze({
+          model: config.modelo,
+          effort: config.esfuerzo,
+          system,
+          expedientContext: buildExpedientContext(expedient),
+          fileId,
+        }),
+      )
+      const analysisId = deps.newId()
+      await db.commit([
+        {
+          create: {
+            path: `expedientes/${expedientId}/analisisIA/${analysisId}`,
+            data: {
+              ...analysis,
+              documentoNombre: name,
+              modelo: config.modelo,
+              versionManual: config.versionManual,
+              uso: usage,
+              solicitadoPor: { uid, nombreCompleto: profile.nombreCompleto },
+            },
+            serverTimestampFields: ['fecha'],
           },
-          serverTimestampFields: ['fecha'],
         },
-      },
-      {
-        create: {
-          path: `expedientes/${expedientId}/historial/${deps.newId()}-ia`,
-          data: {
-            usuario: uid,
-            accion: ANALYSIS_ACTION,
-            detalle: describeAnalysis(name, config.modelo),
+        {
+          create: {
+            path: `expedientes/${expedientId}/historial/${deps.newId()}-ia`,
+            data: {
+              usuario: uid,
+              accion: ANALYSIS_ACTION,
+              detalle: describeAnalysis(name, config.modelo),
+            },
+            serverTimestampFields: ['fecha'],
           },
-          serverTimestampFields: ['fecha'],
         },
-      },
-    ])
-    await countSafely(deps.limits(env), uid, 'analisis', deps.now())
-    return Response.json({ analisisId: analysisId })
+      ])
+      return Response.json({ analisisId: analysisId })
+    })
   }
 
   const ask: Route = async (request, env) => {
@@ -257,58 +267,58 @@ export function createRoutes(deps: Deps): Record<string, Route> {
     const analysisId = String(body.analisisId ?? '')
     const expedient = await managedExpedient(db, profile, expedientId)
     const config = await loadConfig(db)
-    await guard(env, uid, 'pregunta', config.limitePreguntasDiario)
-    if (!analysisId || analysisId.includes('/')) throw new HttpError(400, 'Falta el análisis.')
-    const base = `expedientes/${expedientId}/analisisIA/${analysisId}`
-    const analysis = await db.getDocument(base)
-    if (!analysis) throw new HttpError(404, 'El análisis no existe.')
-    const history = (await db.listDocuments(`${base}/mensajes`))
-      .map(({ data }) => data)
-      .sort(
-        (a, b) =>
-          Number(a.fecha ?? 0) - Number(b.fecha ?? 0) ||
-          // Pregunta y respuesta se guardan juntas, con la misma hora: primero la pregunta.
-          (a.autor === 'Funcionario' ? -1 : 1) - (b.autor === 'Funcionario' ? -1 : 1),
+    return withQuota(env, uid, 'pregunta', config.limitePreguntasDiario, async () => {
+      if (!analysisId || analysisId.includes('/')) throw new HttpError(400, 'Falta el análisis.')
+      const base = `expedientes/${expedientId}/analisisIA/${analysisId}`
+      const analysis = await db.getDocument(base)
+      if (!analysis) throw new HttpError(404, 'El análisis no existe.')
+      const history = (await db.listDocuments(`${base}/mensajes`))
+        .map(({ data }) => data)
+        .sort(
+          (a, b) =>
+            Number(a.fecha ?? 0) - Number(b.fecha ?? 0) ||
+            // Pregunta y respuesta se guardan juntas, con la misma hora: primero la pregunta.
+            (a.autor === 'Funcionario' ? -1 : 1) - (b.autor === 'Funcionario' ? -1 : 1),
+        )
+        .map((data) => ({ autor: String(data.autor), texto: String(data.texto) }))
+      const manual = await loadManual(
+        db,
+        config.partesManual,
+        expedient.tipoTramiteId as string | undefined,
       )
-      .map((data) => ({ autor: String(data.autor), texto: String(data.texto) }))
-    const manual = await loadManual(
-      db,
-      config.partesManual,
-      expedient.tipoTramiteId as string | undefined,
-    )
-    const system = buildSystem(config.instruccionesBase, manual)
-    const { text, usage } = await deps.ai(env).answer({
-      model: config.modelo,
-      effort: config.esfuerzo,
-      system,
-      messages: buildQuestionMessages(analysis, history, question),
+      const system = buildSystem(config.instruccionesBase, manual)
+      const { text, usage } = await deps.ai(env).answer({
+        model: config.modelo,
+        effort: config.esfuerzo,
+        system,
+        messages: buildQuestionMessages(analysis, history, question),
+      })
+      const author = { uid, nombreCompleto: profile.nombreCompleto }
+      await db.commit([
+        {
+          create: {
+            path: `${base}/mensajes/${deps.newId()}-p`,
+            data: { autor: 'Funcionario', texto: question.trim(), ...author },
+            serverTimestampFields: ['fecha'],
+          },
+        },
+        {
+          create: {
+            path: `${base}/mensajes/${deps.newId()}-r`,
+            data: { autor: 'Asistente', texto: text, ...author, uso: usage },
+            serverTimestampFields: ['fecha'],
+          },
+        },
+        {
+          create: {
+            path: `expedientes/${expedientId}/historial/${deps.newId()}-ia`,
+            data: { usuario: uid, accion: QUESTION_ACTION, detalle: describeQuestion(question) },
+            serverTimestampFields: ['fecha'],
+          },
+        },
+      ])
+      return Response.json({ ok: true })
     })
-    const author = { uid, nombreCompleto: profile.nombreCompleto }
-    await db.commit([
-      {
-        create: {
-          path: `${base}/mensajes/${deps.newId()}-p`,
-          data: { autor: 'Funcionario', texto: question.trim(), ...author },
-          serverTimestampFields: ['fecha'],
-        },
-      },
-      {
-        create: {
-          path: `${base}/mensajes/${deps.newId()}-r`,
-          data: { autor: 'Asistente', texto: text, ...author, uso: usage },
-          serverTimestampFields: ['fecha'],
-        },
-      },
-      {
-        create: {
-          path: `expedientes/${expedientId}/historial/${deps.newId()}-ia`,
-          data: { usuario: uid, accion: QUESTION_ACTION, detalle: describeQuestion(question) },
-          serverTimestampFields: ['fecha'],
-        },
-      },
-    ])
-    await countSafely(deps.limits(env), uid, 'pregunta', deps.now())
-    return Response.json({ ok: true })
   }
 
   const transcribe: Route = async (request, env) => {
@@ -318,13 +328,13 @@ export function createRoutes(deps: Deps): Record<string, Route> {
       'plantilla.pdf'
     const body = await pdfBody(request)
     const config = await loadConfig(db)
-    await guard(env, uid, 'analisis', config.limiteAnalisisDiario)
-    const ai = deps.ai(env)
-    const text = await withUploadedPdf(ai, body, name, (fileId) =>
-      ai.transcribe({ model: config.modelo, fileId }),
-    )
-    await countSafely(deps.limits(env), uid, 'analisis', deps.now())
-    return Response.json({ texto: text })
+    return withQuota(env, uid, 'analisis', config.limiteAnalisisDiario, async () => {
+      const ai = deps.ai(env)
+      const text = await withUploadedPdf(ai, body, name, (fileId) =>
+        ai.transcribe({ model: config.modelo, fileId }),
+      )
+      return Response.json({ texto: text })
+    })
   }
 
   const anonymize: Route = async (request, env) => {
@@ -333,10 +343,10 @@ export function createRoutes(deps: Deps): Record<string, Route> {
     if (!text.trim() || text.length > MAX_TEXT_LENGTH)
       throw new HttpError(400, `Escribe el texto (máximo ${MAX_TEXT_LENGTH} caracteres).`)
     const config = await loadConfig(db)
-    await guard(env, uid, 'pregunta', config.limitePreguntasDiario)
-    const result = await deps.ai(env).anonymize({ model: config.modelo, text })
-    await countSafely(deps.limits(env), uid, 'pregunta', deps.now())
-    return Response.json({ texto: result })
+    return withQuota(env, uid, 'pregunta', config.limitePreguntasDiario, async () => {
+      const result = await deps.ai(env).anonymize({ model: config.modelo, text })
+      return Response.json({ texto: result })
+    })
   }
 
   return {
