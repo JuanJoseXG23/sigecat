@@ -4,6 +4,7 @@ import { gzipSync } from 'node:zlib'
 import { cert } from 'firebase-admin/app'
 import {
   BACKUP_COLLECTIONS,
+  BACKUP_SUBCOLLECTIONS,
   loadServiceAccount,
   sha256,
   type BackupDocument,
@@ -36,10 +37,10 @@ for (const collectionId of BACKUP_COLLECTIONS) {
     {
       method: 'POST',
       headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-      // El historial vive dentro de cada expediente: se pide como grupo de colecciones.
+      // Las subcolecciones viven dentro de cada expediente: se piden como grupo de colecciones.
       body: JSON.stringify({
         structuredQuery: {
-          from: [{ collectionId, allDescendants: collectionId === 'historial' }],
+          from: [{ collectionId, allDescendants: BACKUP_SUBCOLLECTIONS.includes(collectionId) }],
         },
       }),
     },

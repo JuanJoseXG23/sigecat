@@ -2,7 +2,12 @@ import { execFileSync } from 'node:child_process'
 import { cert, getApps, initializeApp } from 'firebase-admin/app'
 import { getAuth } from 'firebase-admin/auth'
 import { getFirestore, Timestamp } from 'firebase-admin/firestore'
-import { loadServiceAccount, readBackup, sha256 } from './lib/backup-format.js'
+import {
+  BACKUP_SUBCOLLECTIONS,
+  loadServiceAccount,
+  readBackup,
+  sha256,
+} from './lib/backup-format.js'
 
 /**
  * Simulacro de recuperación total: "se perdió el proyecto". Sobre un emulador VACÍO restaura la
@@ -34,10 +39,9 @@ const auth = getAuth(app)
 const problems: string[] = []
 
 for (const [collection, expected] of Object.entries(backup.colecciones)) {
-  const snapshot =
-    collection === 'historial'
-      ? await firestore.collectionGroup('historial').get()
-      : await firestore.collection(collection).get()
+  const snapshot = BACKUP_SUBCOLLECTIONS.includes(collection)
+    ? await firestore.collectionGroup(collection).get()
+    : await firestore.collection(collection).get()
   const status = snapshot.size === expected ? 'OK   ' : 'FALLA'
   console.log(`${status} ${collection}: ${snapshot.size} de ${expected}`)
   if (snapshot.size !== expected) problems.push(`${collection}: ${snapshot.size} de ${expected}`)

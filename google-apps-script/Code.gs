@@ -1,5 +1,38 @@
-/* SIGECAT - alertas diarias de vencimiento. Compatible con Apps Script clásico. */
+/* SIGECAT - alertas diarias de vencimiento. Compatible con Apps Script clásico.
+
+   ANTES DE PEGAR ESTA VERSIÓN: los recordatorios del día se consultan con correo == 'Pendiente'
+   y fecha <= hoy (queryPendingReminders_), lo que exige el índice compuesto de Firestore
+   recordatorios (correo ASC, fecha ASC) de firestore.indexes.json. Publíquelo y espere a que la
+   consola de Firebase lo muestre como "Habilitado"; si se pega antes, la consulta falla con
+   FAILED_PRECONDITION y no sale ningún recordatorio hasta que el índice esté listo. */
 var TIME_ZONE = 'America/Bogota'
+
+/* Las funciones que procesan colas cada 5 minutos toman el candado del script: si una ejecución
+   anterior sigue en curso, la nueva no hace nada y el siguiente ciclo continúa. Así ninguna
+   solicitud se envía dos veces. El candado es uno solo para todo el script, por eso se espera
+   apenas un segundo: si otra cola lo tiene, se intenta en el próximo ciclo. */
+function withScriptLock_(name, work) {
+  var lock = LockService.getScriptLock()
+  if (!lock.tryLock(1000)) {
+    Logger.log(name + ': otra ejecución sigue en curso; se omite este ciclo.')
+    return
+  }
+  try {
+    work()
+  } finally {
+    lock.releaseLock()
+  }
+}
+
+/* Cupo diario de correos de la cuenta (100 en cuentas personales de Google). Sin cupo, el bucle
+   se corta sin tocar la solicitud: queda Pendiente y sale cuando el cupo se renueva. */
+function hasMailQuota_(context) {
+  if (MailApp.getRemainingDailyQuota() >= 1) return true
+  Logger.log(
+    context + ': se agotó el cupo diario de correos; lo pendiente queda para el próximo ciclo.',
+  )
+  return false
+}
 
 function setupDailyDeadlineAlerts() {
   var projectId = PropertiesService.getScriptProperties().getProperty('FIREBASE_PROJECT_ID')
@@ -50,6 +83,10 @@ function deleteDeadlineAlertTriggers_() {
 }
 
 function processEmailTestRequests() {
+  withScriptLock_('processEmailTestRequests', processEmailTestRequests_)
+}
+
+function processEmailTestRequests_() {
   var requests = queryPendingEmailTests_()
   for (var i = 0; i < requests.length; i = i + 1) {
     var request = requests[i]
@@ -68,6 +105,7 @@ function processEmailTestRequests() {
       ) {
         emailOptions.cc = request.data.solicitadoPorCorreo
       }
+      if (!hasMailQuota_('Pruebas de correo')) break
       MailApp.sendEmail(emailOptions)
       patchFields_('solicitudesPruebaCorreo/' + request.id, {
         estado: 'Enviado',
@@ -86,6 +124,10 @@ function processEmailTestRequests() {
 /* Corre cada 5 minutos: correos de asignación y, en el mismo activador (así no hay que crear
    uno nuevo), los recordatorios del calendario que ya llegaron a su día. */
 function processAssignmentNotifications() {
+  withScriptLock_('processAssignmentNotifications', processAssignmentNotifications_)
+}
+
+function processAssignmentNotifications_() {
   try {
     processReminders_()
   } catch (error) {
@@ -134,6 +176,7 @@ function processAssignmentNotifications() {
         '\nFecha límite de respuesta: ' +
         deadline +
         '\n\nIngresa a SIGECAT para gestionarlo.'
+      if (!hasMailQuota_('Correos de asignación')) break
       MailApp.sendEmail({
         to: recipient.correo,
         subject: 'SIGECAT: nuevo expediente asignado - ' + (expedient.numeroRadicado || ''),
@@ -164,6 +207,10 @@ function processAssignmentNotifications() {
    La solicitud solo trae identificadores y el texto: el correo del destinatario y de quien
    pregunta se leen de Firestore. La respuesta llega directo a quien preguntó (replyTo). */
 function processManagementInquiries() {
+  withScriptLock_('processManagementInquiries', processManagementInquiries_)
+}
+
+function processManagementInquiries_() {
   var inquiries = queryPending_('consultasDireccion')
   var appUrl =
     PropertiesService.getScriptProperties().getProperty('APP_URL') ||
@@ -224,6 +271,7 @@ function processManagementInquiries() {
         deadline +
         '\n\nResponde a este correo para contestarle directamente.\nVer el expediente: ' +
         link
+      if (!hasMailQuota_('Preguntas de la dirección')) break
       MailApp.sendEmail({
         to: recipient.correo,
         cc: requester.correo,
@@ -275,13 +323,22 @@ function processReminders_() {
   }
   processReminderNotices_(today, appUrl, userOf)
   if (Number(Utilities.formatDate(now, TIME_ZONE, 'H')) < REMINDER_HOUR) return
-  var reminders = queryPendingReminders_('correo')
+  var reminders = queryPendingReminders_('correo', today)
   for (var i = 0; i < reminders.length; i = i + 1) {
     var reminder = reminders[i]
     var data = reminder.data
     if (!data.fecha || data.fecha > today) continue
     var path = 'recordatorios/' + reminder.id
     try {
+      // Quien lo recibe ya lo marcó como hecho: no tiene sentido recordárselo.
+      if (data.hecho === true) {
+        patchFields_(path, {
+          correo: 'Omitido',
+          detalleCorreo: 'Marcado como hecho antes de su día.',
+          fechaCorreo: new Date(),
+        })
+        continue
+      }
       var recipient = userOf(data.destinatarioUid)
       if (!recipient || recipient.activo !== true || !recipient.correo) {
         patchFields_(path, {
@@ -320,6 +377,7 @@ function processReminders_() {
         body: body,
       }
       if (fromOther && creator && creator.correo) email.replyTo = creator.correo
+      if (!hasMailQuota_('Recordatorios')) break
       MailApp.sendEmail(email)
       patchFields_(path, { correo: 'Enviado', fechaCorreo: new Date() })
     } catch (error) {
@@ -382,6 +440,7 @@ function processReminderNotices_(today, appUrl, userOf) {
           '#/calendario',
       }
       if (creator && creator.correo) email.replyTo = creator.correo
+      if (!hasMailQuota_('Avisos de recordatorio')) break
       MailApp.sendEmail(email)
       patchFields_(path, { correoAviso: 'Enviado', fechaAviso: new Date() })
     } catch (error) {
@@ -394,18 +453,40 @@ function processReminderNotices_(today, appUrl, userOf) {
   }
 }
 
-/* Recordatorios con un correo pendiente: field es 'correo' (el del día) o 'correoAviso'. */
-function queryPendingReminders_(field) {
+/* Recordatorios con un correo pendiente: field es 'correo' (el del día) o 'correoAviso'.
+   Para 'correo' solo trae los que ya llegaron a su día (fecha <= today, yyyy-MM-dd en Bogotá), así
+   los de meses futuros no se leen cada 5 minutos. Esa consulta usa el índice compuesto
+   recordatorios (correo ASC, fecha ASC): debe estar habilitado antes de pegar este Code.gs. */
+function queryPendingReminders_(field, today) {
+  var pending = {
+    fieldFilter: {
+      field: { fieldPath: field },
+      op: 'EQUAL',
+      value: { stringValue: 'Pendiente' },
+    },
+  }
+  var where =
+    field === 'correo'
+      ? {
+          compositeFilter: {
+            op: 'AND',
+            filters: [
+              pending,
+              {
+                fieldFilter: {
+                  field: { fieldPath: 'fecha' },
+                  op: 'LESS_THAN_OR_EQUAL',
+                  value: { stringValue: today },
+                },
+              },
+            ],
+          },
+        }
+      : pending
   var response = firestoreRequest_('/documents:runQuery', 'post', {
     structuredQuery: {
       from: [{ collectionId: 'recordatorios' }],
-      where: {
-        fieldFilter: {
-          field: { fieldPath: field },
-          op: 'EQUAL',
-          value: { stringValue: 'Pendiente' },
-        },
-      },
+      where: where,
     },
   })
   var results = []
@@ -462,7 +543,8 @@ function sendDeadlineAlerts() {
   var users = {}
   var expedients = queryActiveExpedients_()
   for (var i = 0; i < expedients.length; i = i + 1) {
-    sendDeadlineAlertForExpedient_(expedients[i], threshold, holidayMap, users)
+    // false: se agotó el cupo de correos; las alertas que faltan salen mañana.
+    if (sendDeadlineAlertForExpedient_(expedients[i], threshold, holidayMap, users) === false) break
   }
 }
 
@@ -513,6 +595,7 @@ function sendDeadlineAlertForExpedient_(expedient, threshold, holidayMap, users)
     deadline +
     '.\n\nIngresa a SIGECAT para gestionar la respuesta.'
 
+  if (!hasMailQuota_('Alertas de vencimiento')) return false
   try {
     MailApp.sendEmail({
       to: recipient.correo,
@@ -718,8 +801,10 @@ function dateKey_(date) {
   return Utilities.formatDate(date, TIME_ZONE, 'yyyy-MM-dd')
 }
 
+/* Acepta Date o la hora en texto que devuelve la API REST (fechaLimite llega como
+   "2026-04-10T05:00:00Z"): Utilities.formatDate solo recibe Date. */
 function dateAtStart_(date) {
-  return new Date(dateKey_(date) + 'T00:00:00-05:00')
+  return new Date(dateKey_(new Date(date)) + 'T00:00:00-05:00')
 }
 
 function remainingBusinessDays_(deadline, today, holidayMap) {
@@ -811,6 +896,8 @@ var BACKUP_COLLECTIONS = [
   'directorioUsuarios',
   'expedientes',
   'historial',
+  'analisisIA',
+  'mensajes',
   'radicados',
   'radicadosEntrada',
   'tiposTramite',
@@ -820,7 +907,12 @@ var BACKUP_COLLECTIONS = [
   'consultasDireccion',
   'solicitudesPruebaCorreo',
   'recordatorios',
+  'aportesIA',
+  'manualIA',
 ]
+/* Subcolecciones: expedientes/x/historial/y, expedientes/x/analisisIA/y y
+   expedientes/x/analisisIA/y/mensajes/z. Se piden como grupo de colecciones (allDescendants). */
+var BACKUP_SUBCOLLECTIONS = ['historial', 'analisisIA', 'mensajes']
 var BACKUP_FOLDER_NAME = 'SIGECAT copias de seguridad'
 var BACKUP_RETENTION_DAYS = 30
 
@@ -850,10 +942,15 @@ function backupFirestore() {
   var counts = {}
   for (var i = 0; i < BACKUP_COLLECTIONS.length; i = i + 1) {
     var collectionId = BACKUP_COLLECTIONS[i]
-    // El historial vive dentro de cada expediente: se pide como grupo de colecciones.
+    // Las subcolecciones viven dentro de cada expediente: se piden como grupo de colecciones.
     var response = firestoreRequest_('/documents:runQuery', 'post', {
       structuredQuery: {
-        from: [{ collectionId: collectionId, allDescendants: collectionId === 'historial' }],
+        from: [
+          {
+            collectionId: collectionId,
+            allDescendants: BACKUP_SUBCOLLECTIONS.indexOf(collectionId) !== -1,
+          },
+        ],
       },
     })
     counts[collectionId] = 0

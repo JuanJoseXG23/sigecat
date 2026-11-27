@@ -18,6 +18,8 @@ export const BACKUP_COLLECTIONS = [
   'directorioUsuarios',
   'expedientes',
   'historial',
+  'analisisIA',
+  'mensajes',
   'radicados',
   'radicadosEntrada',
   'tiposTramite',
@@ -27,7 +29,16 @@ export const BACKUP_COLLECTIONS = [
   'consultasDireccion',
   'solicitudesPruebaCorreo',
   'recordatorios',
+  'aportesIA',
+  'manualIA',
 ] as const
+
+/**
+ * Subcolecciones (expedientes/x/historial/y, expedientes/x/analisisIA/y y
+ * expedientes/x/analisisIA/y/mensajes/z): se piden como grupo de colecciones (allDescendants en
+ * la API REST, collectionGroup en el SDK). Debe coincidir con BACKUP_SUBCOLLECTIONS de Code.gs.
+ */
+export const BACKUP_SUBCOLLECTIONS: readonly string[] = ['historial', 'analisisIA', 'mensajes']
 
 export interface RestValue {
   stringValue?: string
