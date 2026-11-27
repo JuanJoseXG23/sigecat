@@ -73,16 +73,16 @@ Flujo de traslado (se elige en "En respuesta"):
   → Generar respuesta al ciudadano → Radicar respuesta → Archivo (Finalizado)
 ```
 
-| Paso actual                    | Qué se exige para continuar                                                                                | Pasa a                                                      |
-| ------------------------------ | ---------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------- |
-| Recibido                       | Confirmar formato físico firmado y asociar el documento recibido (OneDrive)                                | Asignado                                                    |
-| Asignado                       | Elegir responsable; se le envía un correo. O marcar "sin actuación" con el motivo                          | En respuesta / Sin actuación                                |
-| En respuesta                   | Elegir: respuesta al usuario, traslado (destino y motivo), cambio de responsable o sin actuación (motivo)   | Radicado de salida / Traslado por competencia / sigue igual / Sin actuación |
-| Radicado de salida             | Asociar la respuesta radicada y registrar número y fecha de radicado (envío y quién respondió, opcionales) | Archivo (Finalizado)                                        |
-| Traslado por competencia       | —                                                                                                          | Generar radicado de traslado                                |
-| Generar radicado de traslado   | Asociar el documento de traslado y registrar número y fecha de radicado                                    | Generar respuesta al ciudadano                              |
-| Generar respuesta al ciudadano | —                                                                                                          | Radicar respuesta                                           |
-| Radicar respuesta              | Asociar la respuesta radicada y registrar número y fecha de radicado                                       | Archivo (Finalizado)                                        |
+| Paso actual                    | Qué se exige para continuar                                                                                | Pasa a                                                                      |
+| ------------------------------ | ---------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
+| Recibido                       | Confirmar formato físico firmado y asociar el documento recibido (OneDrive)                                | Asignado                                                                    |
+| Asignado                       | Elegir responsable; se le envía un correo. O marcar "sin actuación" con el motivo                          | En respuesta / Sin actuación                                                |
+| En respuesta                   | Elegir: respuesta al usuario, traslado (destino y motivo), cambio de responsable o sin actuación (motivo)  | Radicado de salida / Traslado por competencia / sigue igual / Sin actuación |
+| Radicado de salida             | Asociar la respuesta radicada y registrar número y fecha de radicado (envío y quién respondió, opcionales) | Archivo (Finalizado)                                                        |
+| Traslado por competencia       | —                                                                                                          | Generar radicado de traslado                                                |
+| Generar radicado de traslado   | Asociar el documento de traslado y registrar número y fecha de radicado                                    | Generar respuesta al ciudadano                                              |
+| Generar respuesta al ciudadano | —                                                                                                          | Radicar respuesta                                                           |
+| Radicar respuesta              | Asociar la respuesta radicada y registrar número y fecha de radicado                                       | Archivo (Finalizado)                                                        |
 
 Al llegar a **Archivo (Finalizado)** el expediente queda inactivo, guarda su `fechaCierre` y pasa
 al Histórico en modo consulta. Un Administrador o Coordinador también puede **archivar** un
