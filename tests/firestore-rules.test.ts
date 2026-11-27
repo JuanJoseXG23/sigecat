@@ -516,6 +516,18 @@ test('transfiere quien gestiona el expediente, con destino y motivo', async () =
   await assertSucceeds(transferE1(as('ana'), 'ana'))
 })
 
+test('quien gestiona el expediente lo cierra como correspondencia sin actuación', async () => {
+  const close = (user: UserKey, estado = 'Sin actuación') =>
+    updateDoc(doc(as(user), 'expedientes/e1'), {
+      estado,
+      activo: false,
+      participantes: arrayUnion(user),
+    })
+  await assertFails(close('luis'))
+  await assertFails(close('ana', 'Archivado'))
+  await assertSucceeds(close('ana'))
+})
+
 test('se transfiere también a mitad del traslado por competencia', async () => {
   await env.withSecurityRulesDisabled(async (context) => {
     await updateDoc(doc(context.firestore(), 'expedientes/e1'), {

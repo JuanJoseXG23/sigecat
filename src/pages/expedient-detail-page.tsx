@@ -73,6 +73,11 @@ function describeActuation(actuation: Actuation): { title: string; description?:
       title: `Trasladado a ${actuation.destination}`,
       description: 'Genera el radicado de traslado.',
     }
+  if (actuation.nextStatus === 'Sin actuación')
+    return {
+      title: 'Cerrado sin actuación',
+      description: 'Quedó en el Histórico como correspondencia recibida sin actuación.',
+    }
   return actuation.nextStatus === 'Archivo (Finalizado)'
     ? { title: 'Expediente finalizado', description: 'Quedó en el Histórico para consulta.' }
     : { title: actuation.action, description: `Siguiente paso: ${actuation.nextStatus}.` }

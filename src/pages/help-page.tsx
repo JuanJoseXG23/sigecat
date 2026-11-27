@@ -27,11 +27,15 @@ const STEPS: { status: string; detail: string }[] = [
     detail:
       'Confirma que el formato físico está firmado y asocia el documento recibido de OneDrive.',
   },
-  { status: 'Asignado', detail: 'Elige el responsable; le llega un correo.' },
+  {
+    status: 'Asignado',
+    detail:
+      'Elige el responsable; le llega un correo. Si es correspondencia que no requiere actuación, márcala y ciérrala sin responsable.',
+  },
   {
     status: 'En respuesta',
     detail:
-      'Elige: responder al ciudadano, trasladar por competencia a otra entidad o cambiar de responsable.',
+      'Elige: responder al ciudadano, trasladar por competencia a otra entidad, cambiar de responsable o cerrar como correspondencia recibida sin actuación.',
   },
   {
     status: 'Radicado de salida',

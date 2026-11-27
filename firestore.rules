@@ -183,6 +183,8 @@ service cloud.firestore {
         isAdministrator() ||
         (request.resource.data.activo == false &&
           (isSupervisor() || request.resource.data.estado == 'Archivo (Finalizado)' ||
+            // Correspondencia recibida sin actuación (src/lib/expedient-workflow.ts).
+            request.resource.data.estado == 'Sin actuación' ||
             isValidTransfer(request.resource.data)));
     }
 

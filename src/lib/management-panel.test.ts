@@ -142,6 +142,11 @@ test('un transferido está cerrado pero no cuenta como respondido', () => {
   assert.equal(isFinalizedExpedient({ estado: 'Transferido', activo: true }), true)
 })
 
+test('la correspondencia sin actuación está cerrada pero no cuenta como respondida', () => {
+  assert.equal(isAnswered({ estado: 'Sin actuación', activo: false }), false)
+  assert.equal(isFinalizedExpedient({ estado: 'Sin actuación', activo: true }), true)
+})
+
 test('un transferido no entra en la oportunidad de respuesta', () => {
   const day = (value: string) => ({ toDate: () => new Date(`${value}T00:00:00`) }) as Timestamp
   assert.equal(

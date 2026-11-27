@@ -76,8 +76,8 @@ Flujo de traslado (se elige en "En respuesta"):
 | Paso actual                    | Qué se exige para continuar                                                                                | Pasa a                                                      |
 | ------------------------------ | ---------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------- |
 | Recibido                       | Confirmar formato físico firmado y asociar el documento recibido (OneDrive)                                | Asignado                                                    |
-| Asignado                       | Elegir responsable; se le envía un correo                                                                  | En respuesta                                                |
-| En respuesta                   | Elegir: respuesta al usuario, traslado (destino y motivo) o cambio de responsable                          | Radicado de salida / Traslado por competencia / sigue igual |
+| Asignado                       | Elegir responsable; se le envía un correo. O marcar "sin actuación" con el motivo                          | En respuesta / Sin actuación                                |
+| En respuesta                   | Elegir: respuesta al usuario, traslado (destino y motivo), cambio de responsable o sin actuación (motivo)   | Radicado de salida / Traslado por competencia / sigue igual / Sin actuación |
 | Radicado de salida             | Asociar la respuesta radicada y registrar número y fecha de radicado (envío y quién respondió, opcionales) | Archivo (Finalizado)                                        |
 | Traslado por competencia       | —                                                                                                          | Generar radicado de traslado                                |
 | Generar radicado de traslado   | Asociar el documento de traslado y registrar número y fecha de radicado                                    | Generar respuesta al ciudadano                              |
@@ -88,6 +88,13 @@ Al llegar a **Archivo (Finalizado)** el expediente queda inactivo, guarda su `fe
 al Histórico en modo consulta. Un Administrador o Coordinador también puede **archivar** un
 expediente activo desde la lista (estado `Archivado`); debe escribir el motivo, que queda en el
 historial.
+
+**Correspondencia recibida sin actuación.** La que solo se recibe (informativa, copia para
+conocimiento) se cierra en **Asignado** (sin nombrar responsable) o en **En respuesta**, con el
+motivo en observaciones (mínimo 5 caracteres). Queda en estado `Sin actuación`, inactiva, con
+`fechaCierre`, en el Histórico. Como `Transferido`, no cuenta como respondida ni en la oportunidad
+(Reportes y Panel de dirección), no aparece en el calendario y Reportes la cuenta aparte.
+`firestore.rules` deja al Funcionario cerrarla igual que un `Archivo (Finalizado)`.
 
 Cada número de radicado registrado en el flujo crea un documento en `radicados` (tipo `Salida` o
 `Traslado`) y se guarda en el expediente como `numeroRadicadoActuacion`, sin reemplazar el

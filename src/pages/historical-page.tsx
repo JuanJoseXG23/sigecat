@@ -194,7 +194,9 @@ export function HistoricalPage() {
                   <td className="whitespace-nowrap">
                     <p>{formatDate(closing)}</p>
                     <p className="text-xs text-muted-foreground">
-                      {item.estado === 'Archivado' || item.estado === 'Transferido'
+                      {item.estado === 'Archivado' ||
+                      item.estado === 'Transferido' ||
+                      item.estado === 'Sin actuación'
                         ? item.estado
                         : 'Finalizado'}
                     </p>

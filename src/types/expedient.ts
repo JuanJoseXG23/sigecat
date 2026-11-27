@@ -16,6 +16,8 @@ export const EXPEDIENT_STATUSES = [
   'Archivado',
   // Cerrado aquí y enviado a otra dependencia, con la traza en `transferencia`.
   'Transferido',
+  // Correspondencia recibida que no requiere actuación: se cierra sin respuesta.
+  'Sin actuación',
 ] as const
 
 export const EXPEDIENT_PRIORITIES = ['Alta', 'Media', 'Baja'] as const
@@ -218,7 +220,8 @@ export function isFinalizedExpedient(item: Pick<Expedient, 'estado' | 'activo'>)
     !item.activo ||
     item.estado === 'Archivo (Finalizado)' ||
     item.estado === 'Archivado' ||
-    item.estado === 'Transferido'
+    item.estado === 'Transferido' ||
+    item.estado === 'Sin actuación'
   )
 }
 

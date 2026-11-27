@@ -25,6 +25,7 @@ const statusVariants: Record<ExpedientStatus, BadgeVariant> = {
   'Archivo (Finalizado)': 'success',
   Archivado: 'default',
   Transferido: 'violet',
+  'Sin actuación': 'default',
 }
 
 export function StatusBadge({ status }: { status: ExpedientStatus }) {

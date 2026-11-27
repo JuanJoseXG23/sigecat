@@ -573,7 +573,7 @@ export async function completeRequiredActuation(
 ): Promise<void> {
   const current = await getExpedient(id)
   if (!current) throw new Error('Expediente no encontrado.')
-  const finalized = nextStatus === 'Archivo (Finalizado)'
+  const finalized = nextStatus === 'Archivo (Finalizado)' || nextStatus === 'Sin actuación'
   const filingNumber = fields.numeroRadicadoActuacion?.trim()
   if (filingNumber && (await getDoc(getFilingReference(current.id, filingNumber))).exists()) {
     throw new Error(`El radicado ${filingNumber} ya está registrado para este expediente.`)

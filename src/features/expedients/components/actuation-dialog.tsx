@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { ArrowRight, ArrowRightLeft, MessageSquareReply, UserCog } from 'lucide-react'
+import { ArrowRight, ArrowRightLeft, Inbox, MessageSquareReply, UserCog } from 'lucide-react'
 import { useState } from 'react'
 import { OneDriveDocumentSelector } from '@/components/one-drive-document-selector'
 import { Button } from '@/components/ui/button'
@@ -16,6 +16,7 @@ import { useAddExpedientWorkflowDocument } from '@/hooks/use-expedient-workflow-
 import { getCorrespondenceClass } from '@/lib/correspondence'
 import { toDateKey } from '@/lib/expedient-deadline'
 import {
+  allowsNoAction,
   EMPTY_ACTUATION_INPUT,
   getMissingRequirement,
   getStepDefinition,
@@ -47,6 +48,12 @@ const choices: { value: ResponseChoice; label: string; hint: string; icon: typeo
     hint: 'Reasignar sin avanzar el flujo.',
     icon: UserCog,
   },
+  {
+    value: 'noAction',
+    label: 'Correspondencia recibida sin actuación',
+    hint: 'No requiere respuesta: se cierra y pasa al Histórico.',
+    icon: Inbox,
+  },
 ]
 
 interface ActuationDialogProps {
@@ -77,6 +84,7 @@ export function ActuationDialog({ expedient, onClose, onCompleted }: ActuationDi
     },
   }
   const missing = getMissingRequirement(status, input, documents, getCorrespondenceClass(expedient))
+  const noAction = values.choice === 'noAction' && allowsNoAction(status)
   const update = (changes: Partial<ActuationInput>) => setValues({ ...values, ...changes })
 
   const save = useMutation({
@@ -179,12 +187,34 @@ export function ActuationDialog({ expedient, onClose, onCompleted }: ActuationDi
           </label>
         )}
 
-        {step.requiresAssignee && officialSelect('Responsable del trámite')}
+        {step.requiresAssignee && (
+          <>
+            <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-border bg-muted/40 p-4 text-sm transition hover:border-primary/40">
+              <input
+                type="checkbox"
+                checked={noAction}
+                onChange={(event) =>
+                  update({ choice: event.target.checked ? 'noAction' : 'response' })
+                }
+                className="mt-0.5 size-5 shrink-0 rounded"
+              />
+              <span>
+                <span className="font-semibold text-slate-900">
+                  Correspondencia recibida sin actuación
+                </span>
+                <span className="mt-0.5 block text-muted-foreground">
+                  No requiere respuesta ni responsable: se cierra y pasa al Histórico.
+                </span>
+              </span>
+            </label>
+            {!noAction && officialSelect('Responsable del trámite')}
+          </>
+        )}
 
         {step.offersChoice && (
           <fieldset className="space-y-3">
             <legend className="label mb-2">¿Qué actuación sigue?</legend>
-            <div className="grid gap-2 sm:grid-cols-3">
+            <div className="grid gap-2 sm:grid-cols-2">
               {choices.map(({ value, label, hint, icon: Icon }) => (
                 <label
                   key={value}
@@ -288,7 +318,15 @@ export function ActuationDialog({ expedient, onClose, onCompleted }: ActuationDi
           </div>
         )}
 
-        <Field label="Observaciones" hint="Opcional. Quedan en el historial del expediente.">
+        <Field
+          label={noAction ? 'Por qué no requiere actuación' : 'Observaciones'}
+          required={noAction}
+          hint={
+            noAction
+              ? 'Ej. comunicación informativa o copia para conocimiento. Queda en el historial.'
+              : 'Opcional. Quedan en el historial del expediente.'
+          }
+        >
           <Textarea
             value={values.notes}
             onChange={(event) => update({ notes: event.target.value })}

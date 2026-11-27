@@ -130,6 +130,11 @@ export function ReportsPage() {
       hint: 'Cerrados aquí y enviados a otra dependencia',
     },
     {
+      label: 'Sin actuación',
+      value: rows.filter((item) => item.estado === 'Sin actuación').length,
+      hint: 'Correspondencia recibida que no requería respuesta',
+    },
+    {
       label: 'Respuesta oportuna',
       value: timeliness === null ? '—' : `${timeliness}%`,
       hint: evaluated.length ? `${onTime} de ${evaluated.length} cerrados a tiempo` : undefined,
@@ -225,7 +230,7 @@ export function ReportsPage() {
           ))}
         </Select>
       </div>
-      <div className="grid gap-3 sm:grid-cols-4 lg:grid-cols-7">
+      <div className="grid gap-3 sm:grid-cols-4 lg:grid-cols-8">
         {kpis.map((kpi) => (
           <div key={kpi.label} className="rounded-xl border border-border bg-card p-4 shadow-sm">
             <p className="text-xs font-medium text-muted-foreground">{kpi.label}</p>

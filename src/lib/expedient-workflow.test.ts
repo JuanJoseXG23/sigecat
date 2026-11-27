@@ -85,6 +85,32 @@ test('En respuesta ofrece responder, trasladar o reasignar', () => {
   assert.throws(() => planActuation(standard('En respuesta'), input({ choice: 'change' })))
 })
 
+test('la correspondencia sin actuación se cierra en Asignado o En respuesta con motivo', () => {
+  const noAction = input({ choice: 'noAction', notes: ' Copia para conocimiento ' })
+  for (const status of ['Asignado', 'En respuesta'] as const) {
+    assert.equal(
+      getMissingRequirement(status, input({ choice: 'noAction' }), []),
+      'Explica en observaciones por qué no requiere actuación.',
+    )
+    // En Asignado no exige responsable.
+    assert.equal(getMissingRequirement(status, noAction, []), null)
+    assert.deepEqual(planActuation(standard(status), noAction), {
+      kind: 'complete',
+      action: 'Cerró sin actuación',
+      detail: 'Correspondencia recibida sin actuación. Copia para conocimiento',
+      nextStatus: 'Sin actuación',
+      fields: {},
+    })
+  }
+  // En otros pasos la opción no aplica y sigue el flujo normal.
+  assert.equal(
+    (planActuation(standard('Recibido'), { ...noAction, signed: true }) as { nextStatus: string })
+      .nextStatus,
+    'Asignado',
+  )
+  assert.throws(() => planActuation(standard('Sin actuación'), noAction))
+})
+
 test('Radicado de salida exige radicado y finaliza sin tocar el radicado de entrada', () => {
   assert.equal(
     getMissingRequirement('Radicado de salida', input(), [{ tipo: 'RADICADO_SALIDA' }]),

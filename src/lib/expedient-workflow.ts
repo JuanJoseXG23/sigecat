@@ -34,14 +34,18 @@ export const TRANSFER_FLOW: ExpedientStatus[] = [
   'Archivo (Finalizado)',
 ]
 
-export type ResponseChoice = 'response' | 'transfer' | 'change'
+/** 'noAction': correspondencia recibida que no requiere actuación; se cierra sin respuesta. */
+export type ResponseChoice = 'response' | 'transfer' | 'change' | 'noAction'
+
+/** Estado con el que se cierra la correspondencia que no requiere actuación. */
+export const NO_ACTION_STATUS: ExpedientStatus = 'Sin actuación'
 
 export interface StepDefinition {
   title: string
   requiresSignature: boolean
-  /** Asignado: elegir responsable. */
+  /** Asignado: elegir responsable, salvo que se cierre sin actuación. */
   requiresAssignee: boolean
-  /** En respuesta: responder, trasladar o cambiar de responsable. */
+  /** En respuesta: responder, trasladar, cambiar de responsable o cerrar sin actuación. */
   offersChoice: boolean
   document?: { type: WorkflowDocumentType; description: string }
   requiresFiling: boolean
@@ -102,6 +106,17 @@ export function getStepDefinition(status: ExpedientStatus): StepDefinition {
   return { ...DEFAULT_STEP, ...STEPS[status] }
 }
 
+/**
+ * Pasos donde se puede cerrar como correspondencia sin actuación: al asignar (sin nombrar
+ * responsable) y al definir la actuación. Antes, en Recibido, se exige el documento recibido.
+ */
+export function allowsNoAction(status: ExpedientStatus): boolean {
+  return status === 'Asignado' || status === 'En respuesta'
+}
+
+const isNoAction = (status: ExpedientStatus, input: ActuationInput) =>
+  input.choice === 'noAction' && allowsNoAction(status)
+
 /** Lo que la persona diligencia en el diálogo de actuación. */
 export interface ActuationInput {
   signed: boolean
@@ -137,6 +152,10 @@ function getMissingInput(
 ): string | null {
   const step = getStepDefinition(status)
   if (step.requiresSignature && !input.signed) return 'Confirma que el formato físico fue firmado.'
+  if (isNoAction(status, input))
+    return input.notes.trim().length < 5
+      ? 'Explica en observaciones por qué no requiere actuación.'
+      : null
   if (step.requiresAssignee && !input.assignee) return 'Selecciona el responsable.'
   if (step.offersChoice && input.choice === 'change' && !input.assignee)
     return 'Selecciona el nuevo responsable.'
@@ -198,6 +217,14 @@ export function planActuation(
   if (missing) throw new Error(missing)
   const notes = input.notes.trim()
 
+  if (isNoAction(status, input))
+    return {
+      kind: 'complete',
+      action: 'Cerró sin actuación',
+      detail: `Correspondencia recibida sin actuación. ${notes}`,
+      nextStatus: NO_ACTION_STATUS,
+      fields: {},
+    }
   if (status === 'Recibido')
     return {
       kind: 'complete',
