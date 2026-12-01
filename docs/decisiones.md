@@ -66,6 +66,7 @@ recomendación técnica; se puede revisar.
 | ---- | --------------------------------------------------------------------------------------------------------------------------------------------------- | -------- |
 | D-35 | Copia diaria automática en Drive como respaldo principal; copia manual mensual fuera de la nube; sin copias por correo (llevarían datos personales) | Delegada |
 | D-36 | Simulacro de recuperación cada tres meses con `npm run drill`                                                                                       | Delegada |
+| D-40 | El sitio se publica en Cloudflare Pages (`https://sigecat.pages.dev/`); GitHub Pages solo redirige ahí a quien tenga guardado el enlace viejo       | Delegada |
 
 ## Pendientes
 

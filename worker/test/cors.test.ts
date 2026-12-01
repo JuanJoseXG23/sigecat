@@ -3,7 +3,7 @@ import test from 'node:test'
 import { handle, type Env } from '../src/index'
 
 const env = {
-  ALLOWED_ORIGINS: 'https://juanjosexg23.github.io,http://localhost:5173',
+  ALLOWED_ORIGINS: 'https://sigecat.pages.dev,https://juanjosexg23.github.io,http://localhost:5173',
   FIREBASE_PROJECT_ID: 'sigecat-7c6ec',
 } as Env
 
@@ -23,6 +23,12 @@ test('el preflight del sitio de SIGECAT recibe las cabeceras CORS', async () => 
     'https://juanjosexg23.github.io',
   )
   assert.match(response.headers.get('Access-Control-Allow-Headers') ?? '', /Authorization/)
+})
+
+test('el sitio en Cloudflare Pages también recibe CORS', async () => {
+  const response = await handle(request('OPTIONS', 'https://sigecat.pages.dev'), env, {})
+  assert.equal(response.status, 204)
+  assert.equal(response.headers.get('Access-Control-Allow-Origin'), 'https://sigecat.pages.dev')
 })
 
 test('otro origen no recibe cabeceras y se rechaza', async () => {

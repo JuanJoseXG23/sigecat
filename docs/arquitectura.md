@@ -80,8 +80,11 @@ worker/       Servidor del asistente IA (paquete aparte, se publica con wrangler
 ## Calidad y publicación
 
 Cada `push` a `main` ejecuta, en este orden: lint, verificación de formato, pruebas y build. Si
-algo falla, no se publica. La URL es `https://juanjosexg23.github.io/sigecat/`; por eso
-`vite.config.ts` usa `base: '/sigecat/'` y las rutas usan `#` (GitHub Pages no reescribe URLs).
+algo falla, no se publica. La URL es `https://sigecat.pages.dev/` (Cloudflare Pages, proyecto
+`sigecat`; el CI lo publica con `wrangler pages deploy` y los secretos `CLOUDFLARE_API_TOKEN` y
+`CLOUDFLARE_ACCOUNT_ID`). Las rutas usan `#`, así que no hace falta reescribir URLs. La dirección
+anterior, `https://juanjosexg23.github.io/sigecat/`, sigue publicada solo como redirección
+(`github-pages-redirect/index.html`), conservando lo que va después del `#`.
 
 Comandos locales:
 

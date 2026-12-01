@@ -213,8 +213,7 @@ function processManagementInquiries() {
 function processManagementInquiries_() {
   var inquiries = queryPending_('consultasDireccion')
   var appUrl =
-    PropertiesService.getScriptProperties().getProperty('APP_URL') ||
-    'https://juanjosexg23.github.io/sigecat/'
+    PropertiesService.getScriptProperties().getProperty('APP_URL') || 'https://sigecat.pages.dev/'
   for (var i = 0; i < inquiries.length; i = i + 1) {
     var inquiry = inquiries[i]
     var data = inquiry.data
@@ -314,8 +313,7 @@ function processReminders_() {
   var now = new Date()
   var today = dateKey_(now)
   var appUrl =
-    PropertiesService.getScriptProperties().getProperty('APP_URL') ||
-    'https://juanjosexg23.github.io/sigecat/'
+    PropertiesService.getScriptProperties().getProperty('APP_URL') || 'https://sigecat.pages.dev/'
   var users = {}
   var userOf = function (uid) {
     if (!users.hasOwnProperty(uid)) users[uid] = getDocument_('usuarios/' + uid)

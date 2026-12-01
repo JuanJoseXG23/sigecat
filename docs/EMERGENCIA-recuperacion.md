@@ -35,7 +35,7 @@ Pegue esta guía completa en el chat, con este mensaje, y vaya pegando el result
 | ---------------------------- | ----------------------------------------------------------------------------------------------------------- |
 | Proyecto de Firebase         | `sigecat-7c6ec` — Firestore nativo en `southamerica-east1`, autenticación con correo y contraseña           |
 | Código, reglas e índices     | GitHub `JuanJoseXG23/sigecat` (`firestore.rules`, `firestore.indexes.json`)                                 |
-| Sitio publicado              | `https://juanjosexg23.github.io/sigecat/` (GitHub Pages; se publica al subir a `main`)                      |
+| Sitio publicado              | `https://sigecat.pages.dev/` (Cloudflare Pages; se publica al subir a `main`)                               |
 | Copia diaria                 | Drive de la cuenta de Google que ejecuta Apps Script, carpeta **SIGECAT copias de seguridad**; 30 días      |
 | Copias manuales              | Donde se hayan guardado con `scripts/export-backup.ts` (disco externo o carpeta restringida)                |
 | Correos y copias automáticas | Proyecto de Google Apps Script con `google-apps-script/Code.gs`                                             |
@@ -120,7 +120,7 @@ B2. **Firestore.** Cree la base de datos en modo nativo, ubicación `southameric
 configuración de la base, active la **protección contra eliminación**.
 
 B3. **Authentication.** Active el proveedor **Correo electrónico/contraseña**. En
-Configuración → Dominios autorizados, agregue `juanjosexg23.github.io` (o el dominio donde se
+Configuración → Dominios autorizados, agregue `sigecat.pages.dev` (o el dominio donde se
 publique).
 
 B4. **Llave.** Genere la llave de administración del proyecto nuevo (paso 2) e indique su ruta.
