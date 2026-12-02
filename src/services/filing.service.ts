@@ -103,6 +103,13 @@ export async function listExpedientFilings(expedientId: string): Promise<FilingR
   )
 }
 
+/** Radicados de salida con que se trasladaron expedientes por competencia (para Reportes). */
+export async function listTransferFilings(): Promise<FilingRecord[]> {
+  return toFilings(
+    await getDocs(query(collection(firestore, COLLECTION), where('tipo', '==', 'Traslado'))),
+  )
+}
+
 export function getFilingReference(expedientId: string, number: string): DocumentReference {
   return doc(firestore, COLLECTION, `${expedientId}_${encodeURIComponent(number.trim())}`)
 }

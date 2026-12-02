@@ -9,6 +9,7 @@ import { downloadCsv } from '@/lib/csv'
 import { getDependencyName, getExpedientDependency } from '@/lib/dependencies'
 import { formatDate } from '@/lib/format'
 import { listExpedientsFiledInYear } from '@/services/expedient.service'
+import { listTransferFilings, type FilingRecord } from '@/services/filing.service'
 import type { Expedient } from '@/types/expedient'
 
 /**
@@ -23,14 +24,31 @@ interface TransferRow {
   destination: string
   date?: string
   reason?: string
+  /** Radicado de salida con que se envió el traslado. */
   filing?: string
+  filingDate?: string
 }
 
 /** "Área Metropolitana " y "area metropolitana" son el mismo destino. */
 const destinationKey = (value: string) =>
   value.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/\s+/g, ' ').trim().toLowerCase()
 
-function toRow(item: Expedient): TransferRow | null {
+/** Radicado del traslado: el del libro de radicados o, si no está, el del documento de traslado. */
+function transferFiling(item: Expedient, filings: Map<string, FilingRecord>) {
+  const filing = filings.get(item.id)
+  if (filing) return { filing: filing.numero, filingDate: filing.fecha }
+  const document = [...(item.documentosWorkflow ?? [])]
+    .filter((entry) => entry.tipo === 'TRASLADO' && entry.radicadoNumero)
+    .sort((a, b) => b.fecha.toMillis() - a.fecha.toMillis())[0]
+  return document
+    ? {
+        filing: document.radicadoNumero,
+        filingDate: document.radicadoFecha?.toDate().toISOString().slice(0, 10),
+      }
+    : {}
+}
+
+function toRow(item: Expedient, filings: Map<string, FilingRecord>): TransferRow | null {
   if (item.transferencia)
     return {
       expedient: item,
@@ -39,13 +57,19 @@ function toRow(item: Expedient): TransferRow | null {
       date: item.transferencia.fecha,
       reason: item.transferencia.motivo,
       filing: item.transferencia.numeroRadicado,
+      filingDate: item.transferencia.fechaRadicado,
     }
-  if (item.trasladoPorCompetencia)
+  if (item.trasladoPorCompetencia) {
+    // Sin fecha propia: se toma la del radicado con que salió el traslado.
+    const filing = transferFiling(item, filings)
     return {
       expedient: item,
       kind: 'Traslado por competencia',
       destination: item.responsableExterno?.trim() || 'Sin destino registrado',
+      ...filing,
+      date: filing.filingDate,
     }
+  }
   return null
 }
 
@@ -56,20 +80,27 @@ export function TransfersReport() {
     queryFn: () => listExpedientsFiledInYear(undefined),
     staleTime: 10 * 60 * 1000,
   })
+  const filings = useQuery({
+    queryKey: ['radicados', 'traslados'],
+    queryFn: listTransferFilings,
+    staleTime: 10 * 60 * 1000,
+  })
   const [destination, setDestination] = useState('')
 
-  const transfers = useMemo(
-    () =>
-      (all.data ?? [])
-        .map(toRow)
-        .filter((row): row is TransferRow => row !== null)
-        .sort((a, b) =>
-          (b.date ?? b.expedient.fechaRadicado.toDate().toISOString()).localeCompare(
-            a.date ?? a.expedient.fechaRadicado.toDate().toISOString(),
-          ),
+  const transfers = useMemo(() => {
+    // El más reciente de cada expediente, si tuvo más de un radicado de traslado.
+    const byExpedient = new Map<string, FilingRecord>()
+    for (const filing of filings.data ?? [])
+      if (!byExpedient.has(filing.expedienteId)) byExpedient.set(filing.expedienteId, filing)
+    return (all.data ?? [])
+      .map((item) => toRow(item, byExpedient))
+      .filter((row): row is TransferRow => row !== null)
+      .sort((a, b) =>
+        (b.date ?? b.expedient.fechaRadicado.toDate().toISOString()).localeCompare(
+          a.date ?? a.expedient.fechaRadicado.toDate().toISOString(),
         ),
-    [all.data],
-  )
+      )
+  }, [all.data, filings.data])
 
   // Destinos con su cantidad; el nombre que se muestra es el más usado de cada grupo.
   const destinations = useMemo(() => {
@@ -99,14 +130,15 @@ export function TransfersReport() {
     downloadCsv(
       `traslados-${destinationLabel ? destinationKey(destinationLabel).replace(/ /g, '-') : 'todos'}.csv`,
       [
-        'Radicado',
-        'Fecha radicado',
+        'Radicado de entrada',
+        'Fecha radicado de entrada',
         'Tipo',
         'Área de origen',
         'Destino',
         'Fecha del traslado',
         'Motivo',
-        'Radicado del oficio',
+        'Radicado de salida del traslado',
+        'Fecha radicado de salida',
         'Estado actual',
       ],
       rows.map((row) => [
@@ -118,6 +150,7 @@ export function TransfersReport() {
         row.date ? formatDate(row.date) : '',
         row.reason ?? '',
         row.filing ?? '',
+        row.filingDate ? formatDate(row.filingDate) : '',
         row.expedient.estado,
       ]),
     )
@@ -137,6 +170,12 @@ export function TransfersReport() {
           error={all.error}
           fallback="No fue posible cargar los traslados."
           onRetry={() => void all.refetch()}
+          className="no-print mt-4"
+        />
+        <ErrorAlert
+          error={filings.error}
+          fallback="No fue posible cargar los radicados de salida de los traslados."
+          onRetry={() => void filings.refetch()}
           className="no-print mt-4"
         />
         <div className="no-print mt-4 flex flex-wrap items-center gap-3">
@@ -197,7 +236,8 @@ export function TransfersReport() {
               <table className="w-full text-left text-sm">
                 <thead className="text-xs text-muted-foreground">
                   <tr className="border-b border-border">
-                    <th className="py-2 pr-3 font-medium">Radicado</th>
+                    <th className="py-2 pr-3 font-medium">Radicado de entrada</th>
+                    <th className="py-2 pr-3 font-medium">Radicado de salida</th>
                     <th className="py-2 pr-3 font-medium">Tipo</th>
                     <th className="py-2 pr-3 font-medium">Origen</th>
                     <th className="py-2 pr-3 font-medium">Destino</th>
@@ -220,6 +260,16 @@ export function TransfersReport() {
                           Radicado {formatDate(row.expedient.fechaRadicado)}
                         </span>
                       </td>
+                      <td className="whitespace-nowrap py-2 pr-3 font-medium tabular-nums">
+                        {row.filing ?? (
+                          <span className="font-normal text-muted-foreground">Sin radicado</span>
+                        )}
+                        {row.filingDate && (
+                          <span className="block text-xs font-normal text-muted-foreground">
+                            {formatDate(row.filingDate)}
+                          </span>
+                        )}
+                      </td>
                       <td className="py-2 pr-3">{row.kind}</td>
                       <td className="py-2 pr-3">
                         {getDependencyName(getExpedientDependency(row.expedient))}
@@ -228,14 +278,7 @@ export function TransfersReport() {
                       <td className="whitespace-nowrap py-2 pr-3 tabular-nums">
                         {row.date ? formatDate(row.date) : '—'}
                       </td>
-                      <td className="max-w-xs py-2 pr-3 text-slate-700">
-                        {row.reason ?? '—'}
-                        {row.filing && (
-                          <span className="block text-xs text-muted-foreground">
-                            Oficio {row.filing}
-                          </span>
-                        )}
-                      </td>
+                      <td className="max-w-xs py-2 pr-3 text-slate-700">{row.reason ?? '—'}</td>
                       <td className="py-2">{row.expedient.estado}</td>
                     </tr>
                   ))}
