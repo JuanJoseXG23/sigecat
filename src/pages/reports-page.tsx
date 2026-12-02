@@ -1,12 +1,12 @@
 import { useQuery } from '@tanstack/react-query'
 import { Download, Printer } from 'lucide-react'
 import { useMemo, useState } from 'react'
-import { Link } from 'react-router-dom'
 import { Button } from '@/components/ui/button'
 import { ErrorAlert } from '@/components/ui/feedback'
 import { PageHeader } from '@/components/ui/page-header'
 import { Select } from '@/components/ui/select'
 import { CorrespondenceFilter } from '@/features/expedients/components/correspondence-filter'
+import { TransfersReport } from '@/features/expedients/components/transfers-report'
 import { DependencyFilter } from '@/features/expedients/components/dependency-filter'
 import { YearFilter } from '@/features/expedients/components/year-filter'
 import { useArchiveYear } from '@/hooks/use-archive-years'
@@ -185,39 +185,6 @@ export function ReportsPage() {
       }),
     )
 
-  // Traslados a otras dependencias: expedientes cerrados aquí con traza en `transferencia`.
-  const transfers = rows
-    .filter((item) => item.transferencia)
-    .sort((a, b) => (b.transferencia!.fecha > a.transferencia!.fecha ? 1 : -1))
-
-  const exportTransfers = () =>
-    downloadCsv(
-      `traslados-sigecat-${archiveYear.value}.csv`,
-      [
-        'Radicado',
-        'Área de origen',
-        'Destino',
-        'Fecha del traslado',
-        'Motivo',
-        'Radicado del oficio',
-        'Fecha del oficio',
-        'Registrado por',
-      ],
-      transfers.map((item) => {
-        const transfer = item.transferencia!
-        return [
-          item.numeroRadicado,
-          getDependencyName(getExpedientDependency(item)),
-          transfer.destino,
-          formatDate(transfer.fecha),
-          transfer.motivo,
-          transfer.numeroRadicado ?? '',
-          transfer.fechaRadicado ? formatDate(transfer.fechaRadicado) : '',
-          transfer.usuario,
-        ]
-      }),
-    )
-
   return (
     <section className="mx-auto max-w-[1400px] space-y-6">
       <PageHeader
@@ -310,80 +277,7 @@ export function ReportsPage() {
           total={rows.length}
         />
       </div>
-      <section className="rounded-xl border border-border bg-card p-5 shadow-sm">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <h2 className="font-semibold text-slate-900">Traslados a otras dependencias</h2>
-            <p className="text-sm text-muted-foreground">
-              {transfers.length} expediente{transfers.length === 1 ? '' : 's'} trasladado
-              {transfers.length === 1 ? '' : 's'} con los filtros actuales.
-            </p>
-          </div>
-          <Button
-            variant="outline"
-            className="no-print"
-            onClick={exportTransfers}
-            disabled={!transfers.length}
-          >
-            <Download size={16} /> Excel de traslados
-          </Button>
-        </div>
-        {transfers.length ? (
-          <div className="mt-4 grid gap-5 lg:grid-cols-[1fr_2fr]">
-            <BarList
-              title="Por destino"
-              values={group(transfers, (item) => item.transferencia!.destino)}
-              total={transfers.length}
-            />
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-sm">
-                <thead className="text-xs text-muted-foreground">
-                  <tr className="border-b border-border">
-                    <th className="py-2 pr-3 font-medium">Radicado</th>
-                    <th className="py-2 pr-3 font-medium">Origen</th>
-                    <th className="py-2 pr-3 font-medium">Destino</th>
-                    <th className="py-2 pr-3 font-medium">Fecha</th>
-                    <th className="py-2 pr-3 font-medium">Motivo</th>
-                    <th className="py-2 font-medium">Oficio</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {transfers.map((item) => {
-                    const transfer = item.transferencia!
-                    return (
-                      <tr key={item.id} className="border-b border-border/60 align-top">
-                        <td className="py-2 pr-3 font-medium">
-                          <Link
-                            to={`/expedientes/${item.id}`}
-                            className="text-primary hover:underline"
-                          >
-                            {item.numeroRadicado}
-                          </Link>
-                        </td>
-                        <td className="py-2 pr-3">
-                          {getDependencyName(getExpedientDependency(item))}
-                        </td>
-                        <td className="py-2 pr-3">{transfer.destino}</td>
-                        <td className="whitespace-nowrap py-2 pr-3 tabular-nums">
-                          {formatDate(transfer.fecha)}
-                        </td>
-                        <td className="max-w-xs py-2 pr-3 text-slate-700">{transfer.motivo}</td>
-                        <td className="whitespace-nowrap py-2 tabular-nums">
-                          {transfer.numeroRadicado ?? '—'}
-                        </td>
-                      </tr>
-                    )
-                  })}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        ) : (
-          <p className="mt-4 text-sm text-muted-foreground">
-            {filed.isLoading ? 'Cargando…' : 'No hay traslados para los filtros.'}
-          </p>
-        )}
-      </section>
+      <TransfersReport />
     </section>
   )
 }
